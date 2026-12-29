@@ -856,6 +856,47 @@ export class Renderer {
       }
       ctx.restore();
     }
+
+    // Draw mechanical gear-coupling drive belts between interconnected nodes
+    for (const gear of game.archimedesAssembly.gearCouplings) {
+      const screwA = screwsById.get(gear.a);
+      const screwB = screwsById.get(gear.b);
+      if (!screwA || !screwB) continue;
+
+      const ax = screwA.x;
+      const ay = screwA.y - 18;
+      const bx = screwB.x;
+      const by = screwB.y - 18;
+      const isInverse = gear.kind === 'inverse';
+
+      ctx.save();
+      ctx.strokeStyle = isInverse ? 'rgba(255, 145, 102, 0.55)' : 'rgba(245, 185, 66, 0.55)';
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([4, 5]);
+      ctx.lineDashOffset = -game.time * 18;
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Small gear badge at midpoint
+      const mx = (ax + bx) * 0.5;
+      const my = (ay + by) * 0.5;
+      ctx.fillStyle = p.uiPanel;
+      ctx.strokeStyle = isInverse ? '#ff9166' : p.uiAccent;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(mx, my, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = '700 10px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = isInverse ? '#ff9166' : p.uiAccent;
+      ctx.fillText(isInverse ? '⇄' : '+', mx, my + 3.5);
+      ctx.restore();
+    }
   }
 
   _drawWaterTransportPaths(game) {

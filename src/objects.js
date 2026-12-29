@@ -217,7 +217,7 @@ export function createInitialObjects(platforms, layoutVariant = 'standard') {
     },
   ];
 
-  if (layoutVariant === 'extended' || layoutVariant === 'level3') {
+  if (layoutVariant === 'extended' || layoutVariant === 'level3' || layoutVariant === 'level4') {
     objects.push(
       {
         id: 'parcel-reef',
@@ -287,7 +287,7 @@ export function createInitialObjects(platforms, layoutVariant = 'standard') {
     );
   }
 
-  if (layoutVariant === 'level3') {
+  if (layoutVariant === 'level3' || layoutVariant === 'level4') {
     objects.push({
       id: 'screw-aqueduct',
       type: OBJECT_TYPES.ARCHIMEDES_SCREW,
@@ -299,15 +299,65 @@ export function createInitialObjects(platforms, layoutVariant = 'standard') {
       height: 38,
       mass: 4.0,
       rotation: 0,
-      angularVelocity: 2.4,
+      angularVelocity: layoutVariant === 'level4' ? 0 : 2.4,
       direction: 1,
       flowOffset: 0,
       pumpRate: 2.4,
-      active: true,
+      active: layoutVariant !== 'level4',
       hovered: false,
       selected: false,
       phase: 1.1,
     });
+  }
+
+  if (layoutVariant === 'level4') {
+    objects.push(
+      {
+        id: 'parcel-shoal',
+        type: OBJECT_TYPES.WATER_PARCEL,
+        label: 'Water Parcel (Sea-Stack)',
+        platformId: 'reef-shoal-pad',
+        screwId: 'screw-shoal',
+        homeScrewId: 'screw-shoal',
+        targetCisternId: 'cistern-east',
+        x: 842,
+        y: yOf('reef-shoal-pad', 434),
+        homeX: 842,
+        homeY: yOf('reef-shoal-pad', 434),
+        width: 28,
+        height: 28,
+        mass: 2.5,
+        volume: 140,
+        transportState: 'resting',
+        liftProgress: 0,
+        transferProgress: 0,
+        deliveryProgress: 0,
+        active: true,
+        hovered: false,
+        selected: false,
+        phase: 0.4,
+      },
+      {
+        id: 'screw-shoal',
+        type: OBJECT_TYPES.ARCHIMEDES_SCREW,
+        label: 'Archimedes Screw-Pump (Sea-Stack)',
+        platformId: 'reef-shoal-pad',
+        x: 890,
+        y: yOf('reef-shoal-pad', 434),
+        width: 46,
+        height: 38,
+        mass: 4.0,
+        rotation: 0,
+        angularVelocity: 0,
+        direction: 1,
+        flowOffset: 0,
+        pumpRate: 2.2,
+        active: false,
+        hovered: false,
+        selected: false,
+        phase: 2.2,
+      }
+    );
   }
 
   return objects;

@@ -52,22 +52,22 @@ export const LEVEL_CONFIGS = [
   {
     number: 4,
     title: 'Gale Watch',
-    layoutVariant: 'level3',
-    drainRate: 5.0,
-    timeLimit: 110,
-    intro: 'Strong coastal gusts sweep the pier. Use both transfer paths and anchor loose tokens before time runs out.',
-    objectiveText: 'Fill upper cisterns to 800 L in 110s',
-    targetVolume: 800,
-    initialWestVolume: 80,
+    layoutVariant: 'level4',
+    drainRate: 5.2,
+    timeLimit: 105,
+    intro: 'Interconnected assemblies! Reef & Jetty share an assist belt, while Cliff-Ledge & Aqueduct are inverse-geared. Coordinate both chains!',
+    objectiveText: 'Fill upper cisterns to 820 L in 105s',
+    targetVolume: 820,
+    initialWestVolume: 70,
     initialEastVolume: 50,
   },
   {
     number: 5,
     title: 'Grand Reservoir',
-    layoutVariant: 'level3',
+    layoutVariant: 'level4',
     drainRate: 6.5,
     timeLimit: 120,
-    intro: 'Final watch! Power all 5 screw-pump nodes to fill the upper cisterns to 900 L against peak demand.',
+    intro: 'Final watch! Master all 6 interconnected screw-pump nodes to fill the upper cisterns to 900 L against peak demand.',
     objectiveText: 'Fill upper cisterns to 900 L in 120s',
     targetVolume: 900,
     initialWestVolume: 60,
@@ -272,6 +272,7 @@ export class Game {
       lowerScrewId: 'screw-jetty',
       upperScrewId: 'screw-cistern',
       links: [{ from: 'screw-jetty', to: 'screw-cistern' }],
+      gearCouplings: [],
       transferCount: 0,
       transferFlash: 0,
       conduitFlow: 0,
@@ -621,7 +622,20 @@ export class Game {
 
     this.environment.platforms = this._buildPlatforms(cfg.layoutVariant);
 
-    if (cfg.layoutVariant === 'level3') {
+    if (cfg.layoutVariant === 'level4') {
+      this.archimedesAssembly.links = [
+        { from: 'screw-reef', to: 'screw-mid' },
+        { from: 'screw-mid', to: 'screw-jetty' },
+        { from: 'screw-jetty', to: 'screw-cistern' },
+        { from: 'screw-shoal', to: 'screw-aqueduct' },
+        { from: 'screw-aqueduct', to: 'screw-cistern' },
+      ];
+      this.archimedesAssembly.gearCouplings = [
+        { a: 'screw-reef', b: 'screw-jetty', ratio: 0.65, kind: 'assist' },
+        { a: 'screw-mid', b: 'screw-aqueduct', ratio: -0.65, kind: 'inverse' },
+      ];
+      this.wind.maxStrength = 58;
+    } else if (cfg.layoutVariant === 'level3') {
       this.archimedesAssembly.links = [
         { from: 'screw-reef', to: 'screw-mid' },
         { from: 'screw-mid', to: 'screw-aqueduct' },
@@ -629,14 +643,20 @@ export class Game {
         { from: 'screw-aqueduct', to: 'screw-cistern' },
         { from: 'screw-jetty', to: 'screw-cistern' },
       ];
+      this.archimedesAssembly.gearCouplings = [];
+      this.wind.maxStrength = 46;
     } else if (cfg.layoutVariant === 'extended') {
       this.archimedesAssembly.links = [
         { from: 'screw-reef', to: 'screw-mid' },
         { from: 'screw-mid', to: 'screw-jetty' },
         { from: 'screw-jetty', to: 'screw-cistern' },
       ];
+      this.archimedesAssembly.gearCouplings = [];
+      this.wind.maxStrength = 46;
     } else {
       this.archimedesAssembly.links = [{ from: 'screw-jetty', to: 'screw-cistern' }];
+      this.archimedesAssembly.gearCouplings = [];
+      this.wind.maxStrength = 42;
     }
 
     const west = this.environment.cisterns.find((c) => c.id === 'cistern-west');
@@ -738,7 +758,7 @@ export class Game {
       },
     ];
 
-    if (layoutVariant === 'extended' || layoutVariant === 'level3') {
+    if (layoutVariant === 'extended' || layoutVariant === 'level3' || layoutVariant === 'level4') {
       base.push(
         {
           id: 'mid-cliff-ledge',
@@ -765,7 +785,7 @@ export class Game {
       );
     }
 
-    if (layoutVariant === 'level3') {
+    if (layoutVariant === 'level3' || layoutVariant === 'level4') {
       base.push({
         id: 'upper-aqueduct-deck',
         label: 'Upper Aqueduct Deck',
@@ -1001,6 +1021,21 @@ export class Game {
       );
     }
 
+    // Apply mechanical gear couplings (assist or inverse) between interconnected screw nodes
+    for (const gear of this.archimedesAssembly.gearCouplings) {
+      const screwA = screwsById.get(gear.a);
+      const screwB = screwsById.get(gear.b);
+      if (!screwA || !screwB) continue;
+
+      if (Math.abs(screwA.angularVelocity) > 0.4 && this.draggedScrew?.id !== screwB.id && !screwB.active) {
+        const coupledVel = screwA.angularVelocity * gear.ratio;
+        screwB.angularVelocity += (coupledVel - screwB.angularVelocity) * Math.min(1, 3.0 * dt);
+      } else if (Math.abs(screwB.angularVelocity) > 0.4 && this.draggedScrew?.id !== screwA.id && !screwA.active) {
+        const coupledVel = screwB.angularVelocity * gear.ratio;
+        screwA.angularVelocity += (coupledVel - screwA.angularVelocity) * Math.min(1, 3.0 * dt);
+      }
+    }
+
     // Gentle rotational coupling & conduit flow across all connected assembly links
     let flowSum = 0;
     for (const link of links) {
@@ -1167,7 +1202,9 @@ export class Game {
           const label = added > 0 ? `+${added}L` : 'FULL';
           this._spawnWaterSplash(endX, cistern.y + 2, 12, true, label);
 
-          if (obj.id === 'parcel-reef') {
+          if (obj.id === 'parcel-shoal') {
+            obj.screwId = 'screw-shoal';
+          } else if (obj.id === 'parcel-reef') {
             obj.screwId = 'screw-reef';
           } else if (obj.id === 'parcel-jetty') {
             obj.screwId = 'screw-jetty';
