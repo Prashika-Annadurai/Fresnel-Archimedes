@@ -34,8 +34,8 @@ export class Game {
     // Structured coastal environment geometry ready for gameplay systems
     this.environment = {
       cisterns: [
-        { id: 'cistern-west', x: 34, y: 246, width: 44, height: 64, fill: 0.78 },
-        { id: 'cistern-east', x: 88, y: 256, width: 40, height: 54, fill: 0.62 },
+        { id: 'cistern-west', x: 34, y: 246, width: 44, height: 64, fill: 0.78, flashTimer: 0 },
+        { id: 'cistern-east', x: 88, y: 256, width: 40, height: 54, fill: 0.62, flashTimer: 0 },
       ],
       lodges: [
         {
@@ -183,6 +183,8 @@ export class Game {
     this.selectedObject = null;
     this.draggedScrew = null;
     this.dragDistance = 0;
+    this.waterDeliveredCount = 0;
+    this.waterEffects = [];
 
     // Start button bounds in canvas coordinates (1000x600)
     this.startButton = {
@@ -270,6 +272,9 @@ export class Game {
         }
       }
     }
+
+    this._updateWaterParcelTransport(dt);
+    this._updateWaterEffects(dt);
 
     if (this.state === GAME_STATES.START) {
       this._updateStartScreen(dt, input);
@@ -452,6 +457,168 @@ export class Game {
         obj.selected = obj.id === targetScrew.id;
       }
       this.selectedObject = targetScrew;
+    }
+  }
+
+  getScrewEndpoints(screw) {
+    const angle = -0.48;
+    const cx = screw.x;
+    const cy = screw.y - 18;
+    const halfLen = 20;
+    return {
+      intakeX: cx - Math.cos(angle) * halfLen,
+      intakeY: cy - Math.sin(angle) * halfLen + 12,
+      outletX: cx + Math.cos(angle) * halfLen,
+      outletY: cy + Math.sin(angle) * halfLen + 8,
+    };
+  }
+
+  _updateWaterParcelTransport(dt) {
+    const screwsById = new Map(
+      this.objects
+        .filter((o) => o.type === OBJECT_TYPES.ARCHIMEDES_SCREW)
+        .map((s) => [s.id, s])
+    );
+    const cisternsById = new Map(
+      this.environment.cisterns.map((c) => [c.id, c])
+    );
+
+    for (const c of this.environment.cisterns) {
+      if (c.flashTimer > 0) {
+        c.flashTimer = Math.max(0, c.flashTimer - dt);
+      }
+    }
+
+    for (const obj of this.objects) {
+      if (obj.type !== OBJECT_TYPES.WATER_PARCEL) continue;
+
+      const screw = screwsById.get(obj.screwId);
+      const cistern = cisternsById.get(obj.targetCisternId);
+      if (!screw || !cistern) continue;
+
+      const { intakeX, intakeY, outletX, outletY } = this.getScrewEndpoints(screw);
+      const vel = screw.angularVelocity;
+
+      if (obj.transportState === 'resting') {
+        // Gently return to home spot if displaced
+        obj.x += (obj.homeX - obj.x) * Math.min(1, 6 * dt);
+        obj.y += (obj.homeY - obj.y) * Math.min(1, 6 * dt);
+        if (vel > 0.25) {
+          obj.transportState = 'intake';
+        }
+      } else if (obj.transportState === 'intake') {
+        if (vel < -0.25) {
+          obj.transportState = 'resting';
+          continue;
+        }
+        const speed = 42 + Math.max(0, vel) * 14;
+        const dx = intakeX - obj.x;
+        const dy = intakeY - obj.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist <= speed * dt || dist < 3) {
+          obj.x = intakeX;
+          obj.y = intakeY;
+          obj.liftProgress = 0;
+          obj.transportState = 'lifting';
+        } else {
+          obj.x += (dx / dist) * speed * dt;
+          obj.y += (dy / dist) * speed * dt;
+        }
+      } else if (obj.transportState === 'lifting') {
+        obj.liftProgress += vel * 0.09 * dt;
+
+        if (obj.liftProgress <= 0) {
+          obj.liftProgress = 0;
+          obj.transportState = vel < -0.25 ? 'resting' : 'intake';
+        } else if (obj.liftProgress >= 1) {
+          obj.liftProgress = 1;
+          obj.deliveryProgress = 0;
+          obj.transportState = 'delivering';
+          this._spawnWaterSplash(outletX, outletY - 8, 5, false);
+        } else {
+          const t = obj.liftProgress;
+          obj.x = intakeX + (outletX - intakeX) * t;
+          obj.y = intakeY + (outletY - intakeY) * t;
+        }
+      } else if (obj.transportState === 'delivering') {
+        obj.deliveryProgress = Math.min(1, obj.deliveryProgress + dt * 0.85);
+        const t = obj.deliveryProgress;
+        const endX = cistern.x + cistern.width / 2;
+        const endY = cistern.y + 4;
+        const ctrlX = (outletX + endX) * 0.5;
+        const ctrlY = Math.min(outletY, endY) - 65;
+
+        // Quadratic Bezier arc toward the upper cistern
+        const omt = 1 - t;
+        obj.x = omt * omt * outletX + 2 * omt * t * ctrlX + t * t * endX;
+        obj.y = omt * omt * outletY + 2 * omt * t * ctrlY + t * t * endY;
+
+        if (t >= 1) {
+          cistern.fill = Math.min(1, cistern.fill + 0.08);
+          cistern.flashTimer = 1.1;
+          this.waterDeliveredCount += 1;
+          this._spawnWaterSplash(endX, cistern.y + 2, 12, true);
+
+          obj.transportState = 'resting';
+          obj.liftProgress = 0;
+          obj.deliveryProgress = 0;
+          obj.x = obj.homeX;
+          obj.y = obj.homeY;
+        }
+      }
+    }
+  }
+
+  _spawnWaterSplash(x, y, count, withLabel) {
+    for (let i = 0; i < count; i++) {
+      const angle = -Math.PI * (0.15 + (i / Math.max(1, count - 1)) * 0.7);
+      const speed = 35 + ((i * 29) % 45);
+      this.waterEffects.push({
+        kind: 'droplet',
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 15,
+        life: 0.65,
+        maxLife: 0.65,
+        radius: 2.2 + (i % 3) * 0.6,
+      });
+    }
+
+    if (withLabel) {
+      this.waterEffects.push({
+        kind: 'ripple',
+        x,
+        y,
+        life: 0.8,
+        maxLife: 0.8,
+      });
+      this.waterEffects.push({
+        kind: 'label',
+        x,
+        y: y - 10,
+        text: '+WATER',
+        life: 1.1,
+        maxLife: 1.1,
+      });
+    }
+  }
+
+  _updateWaterEffects(dt) {
+    for (let i = this.waterEffects.length - 1; i >= 0; i--) {
+      const fx = this.waterEffects[i];
+      fx.life -= dt;
+      if (fx.life <= 0) {
+        this.waterEffects.splice(i, 1);
+        continue;
+      }
+      if (fx.kind === 'droplet') {
+        fx.vy += 120 * dt;
+        fx.x += fx.vx * dt;
+        fx.y += fx.vy * dt;
+      } else if (fx.kind === 'label') {
+        fx.y -= 24 * dt;
+      }
     }
   }
 }

@@ -30,7 +30,9 @@ export class Renderer {
     this._drawLighthouse(game);
     this._drawShorelineFoam(game);
     this._drawPlacementSlots(game);
+    this._drawWaterTransportPaths(game);
     this._drawGameObjects(game);
+    this._drawWaterEffects(game);
 
     if (game.state === GAME_STATES.START) {
       this._drawStartScreen(game);
@@ -101,376 +103,6 @@ export class Renderer {
     }
   }
 
-  _drawGameObjects(game) {
-    const ctx = this.ctx;
-    const p = this.palette;
-    const isPlaying = game.state === GAME_STATES.PLAYING;
-
-    for (const obj of game.objects) {
-      // Subtle contact shadow on the platform surface
-      ctx.save();
-      ctx.fillStyle = 'rgba(4, 10, 20, 0.35)';
-      ctx.beginPath();
-      ctx.ellipse(obj.x, obj.y, obj.width * 0.45, 3.2, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-
-      if (obj.type === OBJECT_TYPES.WATER_PARCEL) {
-        this._drawWaterParcel(obj, game.time);
-      } else if (obj.type === OBJECT_TYPES.LIGHTWEIGHT_TOKEN) {
-        this._drawLightweightToken(obj, game.time);
-      } else if (obj.type === OBJECT_TYPES.BEACON_PRISM) {
-        this._drawBeaconPrism(obj, game.time);
-      } else if (obj.type === OBJECT_TYPES.ARCHIMEDES_SCREW) {
-        this._drawArchimedesScrew(obj, game.time);
-      }
-
-      // Interactive highlight & tooltip in playing mode
-      if (isPlaying && (obj.hovered || obj.selected)) {
-        ctx.save();
-        ctx.strokeStyle = obj.selected ? p.uiAccent : p.prismCore;
-        ctx.lineWidth = obj.selected ? 2 : 1.5;
-        ctx.setLineDash([4, 3]);
-        ctx.strokeRect(
-          obj.x - obj.width / 2 - 4,
-          obj.y - obj.height - 4,
-          obj.width + 8,
-          obj.height + 6
-        );
-        ctx.setLineDash([]);
-
-        if (obj.hovered) {
-          ctx.font = '600 11px system-ui, sans-serif';
-          ctx.textAlign = 'center';
-          let status = obj.active ? 'ON' : 'OFF';
-          if (obj.type === OBJECT_TYPES.ARCHIMEDES_SCREW) {
-            const speed = Math.abs(obj.angularVelocity);
-            if (speed > 0.25) {
-              status = obj.angularVelocity >= 0 ? 'FWD ↻' : 'REV ↺';
-            } else {
-              status = 'IDLE';
-            }
-          }
-          const label = `${obj.label} [${status}]`;
-          const labelW = ctx.measureText(label).width + 16;
-          const labelX = Math.max(8, Math.min(this.width - labelW - 8, obj.x - labelW / 2));
-          const labelY = obj.y - obj.height - 32;
-
-          ctx.fillStyle = p.uiPanel;
-          ctx.strokeStyle = p.uiAccent;
-          ctx.lineWidth = 1;
-          this._roundRect(ctx, labelX, labelY, labelW, 22, 5);
-          ctx.fill();
-          ctx.stroke();
-
-          ctx.fillStyle = p.uiText;
-          ctx.fillText(label, labelX + labelW / 2, labelY + 15);
-        }
-        ctx.restore();
-      }
-    }
-  }
-
-  _drawWaterParcel(obj, time) {
-    const ctx = this.ctx;
-    const p = this.palette;
-    const w = obj.width;
-    const h = obj.height;
-    const left = obj.x - w / 2;
-    const top = obj.y - h;
-
-    ctx.save();
-    // Glass container body
-    ctx.fillStyle = p.parcelGlass;
-    this._roundRect(ctx, left, top + 4, w, h - 4, 4);
-    ctx.fill();
-
-    // Sloshing water inside
-    const slosh = Math.sin(time * 2.6 + obj.phase) * 1.8;
-    ctx.save();
-    this._roundRect(ctx, left + 2, top + 6, w - 4, h - 8, 3);
-    ctx.clip();
-
-    ctx.fillStyle = p.parcelWater;
-    ctx.beginPath();
-    ctx.moveTo(left, obj.y);
-    ctx.lineTo(left, top + 13 + slosh);
-    ctx.quadraticCurveTo(obj.x, top + 11 - slosh, left + w, top + 13 - slosh);
-    ctx.lineTo(left + w, obj.y);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.strokeStyle = p.parcelWaterLight;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(left + 2, top + 13 + slosh);
-    ctx.quadraticCurveTo(obj.x, top + 11 - slosh, left + w - 2, top + 13 - slosh);
-    ctx.stroke();
-    ctx.restore();
-
-    // Brass frame & sealed cap
-    ctx.strokeStyle = p.brass;
-    ctx.lineWidth = 2;
-    this._roundRect(ctx, left, top + 4, w, h - 4, 4);
-    ctx.stroke();
-
-    ctx.fillStyle = p.brassDark;
-    ctx.fillRect(obj.x - 6, top, 12, 5);
-    ctx.fillStyle = p.brassLight;
-    ctx.fillRect(obj.x - 4, top + 1, 8, 2);
-    ctx.restore();
-  }
-
-  _drawLightweightToken(obj, time) {
-    const ctx = this.ctx;
-    const p = this.palette;
-    const hoverBob = obj.active ? Math.sin(time * 3.5 + obj.phase) * 2.2 - 2 : 0;
-    const cx = obj.x;
-    const cy = obj.y - obj.height / 2 + hoverBob;
-    const r = obj.width / 2;
-
-    ctx.save();
-    if (obj.active) {
-      const glow = ctx.createRadialGradient(cx, cy, 2, cx, cy, r + 9);
-      glow.addColorStop(0, 'rgba(255, 216, 122, 0.45)');
-      glow.addColorStop(1, 'rgba(255, 216, 122, 0)');
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r + 9, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Outer brass coin/token rim
-    ctx.fillStyle = p.brassDark;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = p.brass;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r - 2, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Inner engraved ring & lightweight core
-    ctx.strokeStyle = p.brassLight;
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r - 5, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.fillStyle = p.brassLight;
-    ctx.beginPath();
-    ctx.arc(cx - 2, cy - 2, 2.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  _drawBeaconPrism(obj, time) {
-    const ctx = this.ctx;
-    const p = this.palette;
-    const cx = obj.x;
-    const baseY = obj.y;
-
-    ctx.save();
-    // Brass gimbal pedestal
-    ctx.fillStyle = p.brassDark;
-    ctx.fillRect(cx - 10, baseY - 5, 20, 5);
-    ctx.fillStyle = p.brass;
-    ctx.fillRect(cx - 3, baseY - 12, 6, 8);
-
-    const crystalCy = baseY - 23;
-
-    // Refraction aura when active
-    if (obj.active) {
-      const pulse = 0.7 + 0.3 * Math.sin(time * 3 + obj.phase);
-      const glow = ctx.createRadialGradient(cx, crystalCy, 2, cx, crystalCy, 24);
-      glow.addColorStop(0, `rgba(168, 242, 255, ${(0.48 * pulse).toFixed(2)})`);
-      glow.addColorStop(1, 'rgba(86, 199, 235, 0)');
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(cx, crystalCy, 24, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Subtle refracted glint rays
-      ctx.strokeStyle = `rgba(168, 242, 255, ${(0.45 * pulse).toFixed(2)})`;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(cx, crystalCy);
-      ctx.lineTo(cx + Math.cos(obj.refractionAngle) * 34, crystalCy + Math.sin(obj.refractionAngle) * 34);
-      ctx.stroke();
-    }
-
-    // Faceted optical prism diamond
-    ctx.fillStyle = p.prismEdge;
-    ctx.beginPath();
-    ctx.moveTo(cx, crystalCy - 14);
-    ctx.lineTo(cx + 12, crystalCy);
-    ctx.lineTo(cx, crystalCy + 12);
-    ctx.lineTo(cx - 12, crystalCy);
-    ctx.closePath();
-    ctx.fill();
-
-    // Inner bright facet
-    ctx.fillStyle = p.prismCore;
-    ctx.beginPath();
-    ctx.moveTo(cx, crystalCy - 12);
-    ctx.lineTo(cx + 6, crystalCy);
-    ctx.lineTo(cx, crystalCy + 9);
-    ctx.lineTo(cx - 4, crystalCy - 1);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(cx, crystalCy - 14);
-    ctx.lineTo(cx + 12, crystalCy);
-    ctx.lineTo(cx, crystalCy + 12);
-    ctx.lineTo(cx - 12, crystalCy);
-    ctx.closePath();
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  _drawArchimedesScrew(obj, time) {
-    const ctx = this.ctx;
-    const p = this.palette;
-    const cx = obj.x;
-    const baseY = obj.y;
-
-    ctx.save();
-    // Timber A-frame support cradle
-    ctx.strokeStyle = p.timberDark;
-    ctx.lineWidth = 3.5;
-    ctx.beginPath();
-    ctx.moveTo(cx - 14, baseY);
-    ctx.lineTo(cx - 6, baseY - 18);
-    ctx.moveTo(cx + 14, baseY);
-    ctx.lineTo(cx + 8, baseY - 26);
-    ctx.stroke();
-
-    // Angled Archimedes screw barrel
-    ctx.save();
-    ctx.translate(cx, baseY - 18);
-    ctx.rotate(-0.48);
-
-    // Outer cutaway trough
-    ctx.fillStyle = p.cisternShade;
-    this._roundRect(ctx, -20, -8, 40, 16, 4);
-    ctx.fill();
-    ctx.strokeStyle = p.cisternBand;
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-
-    // Central shaft
-    ctx.fillStyle = p.pipeMetal;
-    ctx.fillRect(-19, -2, 38, 4);
-
-    // Animated helical screw flights (handles both positive and negative rotation)
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(-18, -7, 36, 14);
-    ctx.clip();
-
-    const rawShift = (obj.rotation / (Math.PI * 2)) * 10;
-    const phaseShift = ((rawShift % 10) + 10) % 10;
-    ctx.strokeStyle = p.screwHighlight;
-    ctx.lineWidth = 3;
-    for (let sx = -26 + phaseShift; sx <= 24; sx += 10) {
-      ctx.beginPath();
-      ctx.moveTo(sx, -6);
-      ctx.lineTo(sx + 5, 6);
-      ctx.stroke();
-    }
-
-    // Water droplets inside trough moving in the current rotation direction
-    const speed = Math.abs(obj.angularVelocity);
-    if (obj.active || speed > 0.25) {
-      const dir = obj.angularVelocity >= 0 ? 1 : -1;
-      ctx.fillStyle = dir > 0 ? p.parcelWaterLight : '#ffb37a';
-      for (let i = 0; i < 3; i++) {
-        const rawT = obj.flowOffset + i * 0.333;
-        const t = ((rawT % 1) + 1) % 1;
-        const dx = -15 + t * 30;
-        ctx.beginPath();
-        ctx.arc(dx, 3, 2.2, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-    ctx.restore();
-
-    // Top flywheel with rotating spokes & crank handle
-    ctx.fillStyle = p.brassDark;
-    ctx.beginPath();
-    ctx.arc(21, 0, 6.5, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = p.brass;
-    ctx.beginPath();
-    ctx.arc(21, 0, 5, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Rotating cross-spokes for unmistakable spin visibility
-    ctx.strokeStyle = p.brassLight;
-    ctx.lineWidth = 1.6;
-    for (let s = 0; s < 3; s++) {
-      const a = obj.rotation + (s * Math.PI * 2) / 3;
-      ctx.beginPath();
-      ctx.moveTo(21, 0);
-      ctx.lineTo(21 + Math.cos(a) * 5, Math.sin(a) * 5);
-      ctx.stroke();
-    }
-
-    const crankX = 21 + Math.cos(obj.rotation) * 7.5;
-    const crankY = Math.sin(obj.rotation) * 7.5;
-    ctx.strokeStyle = p.brassLight;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(21, 0);
-    ctx.lineTo(crankX, crankY);
-    ctx.stroke();
-
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(crankX, crankY, 1.8, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Visible directional arc arrow around the flywheel when rotating or interacted with
-    if (speed > 0.25 || obj.hovered || obj.selected) {
-      const dir = (speed > 0.25 ? obj.angularVelocity : obj.direction) >= 0 ? 1 : -1;
-      const arcColor = dir > 0 ? p.prismCore : '#ff9b6a';
-      const arcRadius = 11;
-      const startA = dir > 0 ? -Math.PI * 0.75 : Math.PI * 0.75;
-      const endA = dir > 0 ? Math.PI * 0.2 : -Math.PI * 0.2;
-
-      ctx.strokeStyle = arcColor;
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.arc(21, 0, arcRadius, startA, endA, dir < 0);
-      ctx.stroke();
-
-      // Arrowhead at endA
-      const tipX = 21 + Math.cos(endA) * arcRadius;
-      const tipY = Math.sin(endA) * arcRadius;
-      const tangent = endA + (dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
-      ctx.fillStyle = arcColor;
-      ctx.beginPath();
-      ctx.moveTo(tipX, tipY);
-      ctx.lineTo(
-        tipX - Math.cos(tangent - 0.5) * 5,
-        tipY - Math.sin(tangent - 0.5) * 5
-      );
-      ctx.lineTo(
-        tipX - Math.cos(tangent + 0.5) * 5,
-        tipY - Math.sin(tangent + 0.5) * 5
-      );
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    ctx.restore();
-    ctx.restore();
-  }
 
   _drawOcean(game) {
     const ctx = this.ctx;
@@ -728,8 +360,18 @@ export class Renderer {
       ctx.fillRect(glassX, glassY, 6, glassH);
 
       const waterH = Math.max(4, glassH * c.fill);
-      ctx.fillStyle = p.cisternWater;
+      ctx.fillStyle = c.flashTimer > 0 ? p.parcelWaterLight : p.cisternWater;
       ctx.fillRect(glassX + 1, glassY + glassH - waterH, 4, waterH);
+
+      if (c.flashTimer > 0) {
+        const pulse = Math.min(1, c.flashTimer);
+        ctx.save();
+        ctx.strokeStyle = `rgba(124, 224, 255, ${(0.85 * pulse).toFixed(2)})`;
+        ctx.lineWidth = 2.5;
+        this._roundRect(ctx, c.x - 1, c.y - 1, c.width + 2, c.height + 2, 7);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
     // Small brass valve wheel on the west cistern pipe
@@ -1027,6 +669,87 @@ export class Renderer {
           ctx.fillStyle = p.uiText;
           ctx.fillText(slot.label, labelX + labelW / 2, labelY + 15);
         }
+      }
+
+      ctx.restore();
+    }
+  }
+
+  _drawWaterTransportPaths(game) {
+    const ctx = this.ctx;
+    const screwsById = new Map(
+      game.objects
+        .filter((o) => o.type === OBJECT_TYPES.ARCHIMEDES_SCREW)
+        .map((s) => [s.id, s])
+    );
+    const cisternsById = new Map(
+      game.environment.cisterns.map((c) => [c.id, c])
+    );
+
+    for (const obj of game.objects) {
+      if (obj.type !== OBJECT_TYPES.WATER_PARCEL) continue;
+      if (obj.transportState !== 'lifting' && obj.transportState !== 'delivering') continue;
+
+      const screw = screwsById.get(obj.screwId);
+      const cistern = cisternsById.get(obj.targetCisternId);
+      if (!screw || !cistern) continue;
+
+      const { outletX, outletY } = game.getScrewEndpoints(screw);
+      const endX = cistern.x + cistern.width / 2;
+      const endY = cistern.y + 4;
+      const ctrlX = (outletX + endX) * 0.5;
+      const ctrlY = Math.min(outletY, endY) - 65;
+
+      ctx.save();
+      ctx.strokeStyle = obj.transportState === 'delivering'
+        ? 'rgba(124, 224, 255, 0.55)'
+        : 'rgba(124, 224, 255, 0.28)';
+      ctx.lineWidth = obj.transportState === 'delivering' ? 2.5 : 1.5;
+      ctx.setLineDash([6, 6]);
+      ctx.lineDashOffset = -game.time * 28;
+      ctx.beginPath();
+      ctx.moveTo(outletX, outletY);
+      ctx.quadraticCurveTo(ctrlX, ctrlY, endX, endY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const glow = ctx.createRadialGradient(obj.x, obj.y - 12, 2, obj.x, obj.y - 12, 24);
+      glow.addColorStop(0, 'rgba(124, 224, 255, 0.42)');
+      glow.addColorStop(1, 'rgba(46, 163, 220, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(obj.x, obj.y - 12, 24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  _drawWaterEffects(game) {
+    const ctx = this.ctx;
+
+    for (const fx of game.waterEffects) {
+      const alpha = Math.max(0, fx.life / fx.maxLife);
+      ctx.save();
+
+      if (fx.kind === 'droplet') {
+        ctx.fillStyle = `rgba(124, 224, 255, ${alpha.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(fx.x, fx.y, fx.radius, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (fx.kind === 'ripple') {
+        const progress = 1 - alpha;
+        const rx = 8 + progress * 24;
+        const ry = 3 + progress * 8;
+        ctx.strokeStyle = `rgba(168, 242, 255, ${(alpha * 0.85).toFixed(2)})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(fx.x, fx.y, rx, ry, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (fx.kind === 'label') {
+        ctx.font = '700 12px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = `rgba(168, 242, 255, ${alpha.toFixed(2)})`;
+        ctx.fillText(fx.text, fx.x, fx.y);
       }
 
       ctx.restore();
@@ -1467,16 +1190,23 @@ export class Renderer {
     ctx.save();
     ctx.font = '13px system-ui, sans-serif';
     ctx.textAlign = 'left';
-    let text = 'Beam: Mouse/W/S  •  Screw: A/D, Drag or Wheel  •  ESC: Menu';
+    const avgFill = Math.round(
+      (game.environment.cisterns.reduce((sum, c) => sum + c.fill, 0) /
+        game.environment.cisterns.length) *
+        100
+    );
+    const cisternSummary = `Cisterns: ${avgFill}% (${game.waterDeliveredCount})`;
+
+    let text = `${cisternSummary}  •  Screw: A/D, Drag or Wheel  •  ESC: Menu`;
     if (game.selectedObject?.type === OBJECT_TYPES.ARCHIMEDES_SCREW) {
       const v = game.selectedObject.angularVelocity;
       const dirLabel = Math.abs(v) > 0.25 ? (v >= 0 ? 'FWD ↻' : 'REV ↺') : 'IDLE';
-      text = `${game.selectedObject.label} [${dirLabel}]  •  A/D, Drag or Wheel: Rotate  •  R: Reverse`;
+      text = `${cisternSummary}  •  ${game.selectedObject.label} [${dirLabel}]  •  R: Reverse`;
     } else if (game.selectedObject) {
       const stateLabel = game.selectedObject.active ? 'Active' : 'Idle';
-      text = `${game.selectedObject.label} (${stateLabel})  •  Click to Toggle  •  ESC: Menu`;
+      text = `${cisternSummary}  •  ${game.selectedObject.label} (${stateLabel})  •  ESC: Menu`;
     } else if (game.selectedSlot) {
-      text = `Selected: ${game.selectedSlot.label} (${game.selectedSlot.category})  •  ESC: Menu`;
+      text = `${cisternSummary}  •  ${game.selectedSlot.label} (${game.selectedSlot.category})`;
     }
     const hudW = Math.max(360, ctx.measureText(text).width + 32);
     ctx.fillStyle = p.uiPanel;
