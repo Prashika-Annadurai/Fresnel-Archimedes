@@ -64,6 +64,7 @@ export function createInitialObjects(platforms) {
       volume: 100,
       transportState: 'resting',
       liftProgress: 0,
+      transferProgress: 0,
       deliveryProgress: 0,
       active: true,
       hovered: false,

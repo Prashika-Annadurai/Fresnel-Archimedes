@@ -30,6 +30,7 @@ export class Renderer {
     this._drawLighthouse(game);
     this._drawShorelineFoam(game);
     this._drawPlacementSlots(game);
+    this._drawArchimedesAssembly(game);
     this._drawWaterTransportPaths(game);
     this._drawGameObjects(game);
     this._drawWaterEffects(game);
@@ -675,6 +676,67 @@ export class Renderer {
     }
   }
 
+  _drawArchimedesAssembly(game) {
+    const ctx = this.ctx;
+    const p = this.palette;
+    const lowerScrew = game.objects.find((o) => o.id === game.archimedesAssembly.lowerScrewId);
+    const upperScrew = game.objects.find((o) => o.id === game.archimedesAssembly.upperScrewId);
+    if (!lowerScrew || !upperScrew) return;
+
+    const { p0, p1, p2 } = game.getAssemblyConduitPoints(lowerScrew, upperScrew);
+    const flash = game.archimedesAssembly.transferFlash;
+    const isFlowing =
+      game.archimedesAssembly.activeTransfer ||
+      Math.abs(lowerScrew.angularVelocity) > 0.25 ||
+      Math.abs(upperScrew.angularVelocity) > 0.25;
+
+    ctx.save();
+    // Outer bronze-iron conduit casing
+    ctx.strokeStyle = p.pipeMetal;
+    ctx.lineWidth = 8;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(p0.x, p0.y);
+    ctx.quadraticCurveTo(p1.x, p1.y, p2.x, p2.y);
+    ctx.stroke();
+
+    // Inner glass sight-channel
+    ctx.strokeStyle = flash > 0 ? 'rgba(124, 224, 255, 0.72)' : 'rgba(15, 36, 56, 0.85)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(p0.x, p0.y);
+    ctx.quadraticCurveTo(p1.x, p1.y, p2.x, p2.y);
+    ctx.stroke();
+
+    // Animated water flow pulses along the connected conduit
+    if (isFlowing) {
+      ctx.strokeStyle =
+        game.archimedesAssembly.activeTransfer || flash > 0
+          ? p.parcelWaterLight
+          : 'rgba(56, 152, 201, 0.78)';
+      ctx.lineWidth = game.archimedesAssembly.activeTransfer ? 3.2 : 2.2;
+      ctx.setLineDash([8, 10]);
+      ctx.lineDashOffset = game.archimedesAssembly.conduitFlow;
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.y);
+      ctx.quadraticCurveTo(p1.x, p1.y, p2.x, p2.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Brass junction collars at both screw nodes
+    for (const pt of [p0, p2]) {
+      ctx.fillStyle = flash > 0 ? p.uiAccent : p.brass;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = p.brassDark;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   _drawWaterTransportPaths(game) {
     const ctx = this.ctx;
     const screwsById = new Map(
@@ -688,7 +750,13 @@ export class Renderer {
 
     for (const obj of game.objects) {
       if (obj.type !== OBJECT_TYPES.WATER_PARCEL) continue;
-      if (obj.transportState !== 'lifting' && obj.transportState !== 'delivering') continue;
+      if (
+        obj.transportState !== 'lifting' &&
+        obj.transportState !== 'transferring' &&
+        obj.transportState !== 'delivering'
+      ) {
+        continue;
+      }
 
       const screw = screwsById.get(obj.screwId);
       const cistern = cisternsById.get(obj.targetCisternId);
@@ -1195,7 +1263,7 @@ export class Renderer {
         game.environment.cisterns.length) *
         100
     );
-    const cisternSummary = `Cisterns: ${avgFill}% (${game.waterDeliveredCount})`;
+    const cisternSummary = `Cisterns: ${avgFill}% (${game.waterDeliveredCount})  •  Transfers: ${game.archimedesAssembly.transferCount}`;
 
     let text = `${cisternSummary}  •  Screw: A/D, Drag or Wheel  •  ESC: Menu`;
     if (game.selectedObject?.type === OBJECT_TYPES.ARCHIMEDES_SCREW) {

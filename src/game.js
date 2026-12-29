@@ -186,6 +186,15 @@ export class Game {
     this.waterDeliveredCount = 0;
     this.waterEffects = [];
 
+    this.archimedesAssembly = {
+      lowerScrewId: 'screw-jetty',
+      upperScrewId: 'screw-cistern',
+      transferCount: 0,
+      transferFlash: 0,
+      conduitFlow: 0,
+      activeTransfer: false,
+    };
+
     // Start button bounds in canvas coordinates (1000x600)
     this.startButton = {
       x: width / 2 - 115,
@@ -473,6 +482,23 @@ export class Game {
     };
   }
 
+  getAssemblyConduitPoints(lowerScrew, upperScrew) {
+    const lower = this.getScrewEndpoints(lowerScrew);
+    const upper = this.getScrewEndpoints(upperScrew);
+    const p0 = { x: lower.outletX, y: lower.outletY - 4 };
+    const p2 = { x: upper.intakeX, y: upper.intakeY - 4 };
+    const p1 = { x: (p0.x + p2.x) * 0.5 + 15, y: Math.min(p0.y, p2.y) - 34 };
+    return { p0, p1, p2 };
+  }
+
+  _evalQuadraticBezier(p0, p1, p2, t) {
+    const omt = 1 - t;
+    return {
+      x: omt * omt * p0.x + 2 * omt * t * p1.x + t * t * p2.x,
+      y: omt * omt * p0.y + 2 * omt * t * p1.y + t * t * p2.y,
+    };
+  }
+
   _updateWaterParcelTransport(dt) {
     const screwsById = new Map(
       this.objects
@@ -483,11 +509,32 @@ export class Game {
       this.environment.cisterns.map((c) => [c.id, c])
     );
 
+    const lowerScrew = screwsById.get(this.archimedesAssembly.lowerScrewId);
+    const upperScrew = screwsById.get(this.archimedesAssembly.upperScrewId);
+
+    if (this.archimedesAssembly.transferFlash > 0) {
+      this.archimedesAssembly.transferFlash = Math.max(
+        0,
+        this.archimedesAssembly.transferFlash - dt
+      );
+    }
+
+    // Gentle rotational coupling between the two assembly nodes
+    if (lowerScrew && upperScrew) {
+      const avgVel = (lowerScrew.angularVelocity + upperScrew.angularVelocity) * 0.5;
+      this.archimedesAssembly.conduitFlow += avgVel * dt * 14;
+      if (Math.abs(lowerScrew.angularVelocity) > 0.5 && !upperScrew.active && this.draggedScrew?.id !== upperScrew.id) {
+        upperScrew.angularVelocity += (lowerScrew.angularVelocity * 0.55 - upperScrew.angularVelocity) * Math.min(1, 2.5 * dt);
+      }
+    }
+
     for (const c of this.environment.cisterns) {
       if (c.flashTimer > 0) {
         c.flashTimer = Math.max(0, c.flashTimer - dt);
       }
     }
+
+    let anyTransferring = false;
 
     for (const obj of this.objects) {
       if (obj.type !== OBJECT_TYPES.WATER_PARCEL) continue;
@@ -500,7 +547,6 @@ export class Game {
       const vel = screw.angularVelocity;
 
       if (obj.transportState === 'resting') {
-        // Gently return to home spot if displaced
         obj.x += (obj.homeX - obj.x) * Math.min(1, 6 * dt);
         obj.y += (obj.homeY - obj.y) * Math.min(1, 6 * dt);
         if (vel > 0.25) {
@@ -528,17 +574,59 @@ export class Game {
         obj.liftProgress += vel * 0.09 * dt;
 
         if (obj.liftProgress <= 0) {
-          obj.liftProgress = 0;
-          obj.transportState = vel < -0.25 ? 'resting' : 'intake';
+          // If upper screw reverses on a transferred parcel, send it back down the assembly conduit
+          if (obj.id === 'parcel-jetty' && screw.id === upperScrew?.id && lowerScrew && vel < -0.25) {
+            obj.liftProgress = 0;
+            obj.transferProgress = 1;
+            obj.transportState = 'transferring';
+          } else {
+            obj.liftProgress = 0;
+            obj.transportState = vel < -0.25 ? 'resting' : 'intake';
+          }
         } else if (obj.liftProgress >= 1) {
           obj.liftProgress = 1;
-          obj.deliveryProgress = 0;
-          obj.transportState = 'delivering';
-          this._spawnWaterSplash(outletX, outletY - 8, 5, false);
+          if (screw.id === lowerScrew?.id && upperScrew) {
+            // Transfer from Lower Screw Node to Upper Screw Node via Assembly Conduit
+            obj.transferProgress = 0;
+            obj.transportState = 'transferring';
+            this._spawnWaterSplash(outletX, outletY - 8, 6, false);
+          } else {
+            obj.deliveryProgress = 0;
+            obj.transportState = 'delivering';
+            this._spawnWaterSplash(outletX, outletY - 8, 5, false);
+          }
         } else {
           const t = obj.liftProgress;
           obj.x = intakeX + (outletX - intakeX) * t;
           obj.y = intakeY + (outletY - intakeY) * t;
+        }
+      } else if (obj.transportState === 'transferring') {
+        if (!lowerScrew || !upperScrew) continue;
+        anyTransferring = true;
+
+        const { p0, p1, p2 } = this.getAssemblyConduitPoints(lowerScrew, upperScrew);
+        const netVel = lowerScrew.angularVelocity * 0.6 + upperScrew.angularVelocity * 0.4;
+        const step = (netVel >= 0 ? Math.max(1.6, netVel) : Math.min(-1.6, netVel)) * 0.11 * dt;
+        obj.transferProgress = Math.max(0, Math.min(1, obj.transferProgress + step));
+
+        const pos = this._evalQuadraticBezier(p0, p1, p2, obj.transferProgress);
+        obj.x = pos.x;
+        obj.y = pos.y + 6;
+
+        if (obj.transferProgress >= 1) {
+          // Arrived at Upper Screw Node!
+          obj.screwId = upperScrew.id;
+          obj.liftProgress = 0.02;
+          obj.transportState = 'lifting';
+          this.archimedesAssembly.transferCount += 1;
+          this.archimedesAssembly.transferFlash = 1.0;
+          this._spawnWaterSplash(p2.x, p2.y, 10, true, 'TRANSFER!');
+        } else if (obj.transferProgress <= 0 && step < 0) {
+          // Returned to Lower Screw Node
+          obj.screwId = lowerScrew.id;
+          obj.liftProgress = 0.95;
+          obj.transportState = 'lifting';
+          this._spawnWaterSplash(p0.x, p0.y, 6, true, 'RETURNED');
         }
       } else if (obj.transportState === 'delivering') {
         obj.deliveryProgress = Math.min(1, obj.deliveryProgress + dt * 0.85);
@@ -548,7 +636,6 @@ export class Game {
         const ctrlX = (outletX + endX) * 0.5;
         const ctrlY = Math.min(outletY, endY) - 65;
 
-        // Quadratic Bezier arc toward the upper cistern
         const omt = 1 - t;
         obj.x = omt * omt * outletX + 2 * omt * t * ctrlX + t * t * endX;
         obj.y = omt * omt * outletY + 2 * omt * t * ctrlY + t * t * endY;
@@ -557,19 +644,26 @@ export class Game {
           cistern.fill = Math.min(1, cistern.fill + 0.08);
           cistern.flashTimer = 1.1;
           this.waterDeliveredCount += 1;
-          this._spawnWaterSplash(endX, cistern.y + 2, 12, true);
+          this._spawnWaterSplash(endX, cistern.y + 2, 12, true, '+WATER');
 
+          // Reset parcel back to its home intake
+          if (obj.id === 'parcel-jetty' && lowerScrew) {
+            obj.screwId = lowerScrew.id;
+          }
           obj.transportState = 'resting';
           obj.liftProgress = 0;
+          obj.transferProgress = 0;
           obj.deliveryProgress = 0;
           obj.x = obj.homeX;
           obj.y = obj.homeY;
         }
       }
     }
+
+    this.archimedesAssembly.activeTransfer = anyTransferring;
   }
 
-  _spawnWaterSplash(x, y, count, withLabel) {
+  _spawnWaterSplash(x, y, count, withLabel, labelText = '+WATER') {
     for (let i = 0; i < count; i++) {
       const angle = -Math.PI * (0.15 + (i / Math.max(1, count - 1)) * 0.7);
       const speed = 35 + ((i * 29) % 45);
@@ -597,7 +691,7 @@ export class Game {
         kind: 'label',
         x,
         y: y - 10,
-        text: '+WATER',
+        text: labelText,
         life: 1.1,
         maxLife: 1.1,
       });
