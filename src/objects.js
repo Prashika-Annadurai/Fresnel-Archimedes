@@ -217,7 +217,7 @@ export function createInitialObjects(platforms, layoutVariant = 'standard') {
     },
   ];
 
-  if (layoutVariant === 'extended') {
+  if (layoutVariant === 'extended' || layoutVariant === 'level3') {
     objects.push(
       {
         id: 'parcel-reef',
@@ -285,6 +285,29 @@ export function createInitialObjects(platforms, layoutVariant = 'standard') {
         phase: 1.9,
       }
     );
+  }
+
+  if (layoutVariant === 'level3') {
+    objects.push({
+      id: 'screw-aqueduct',
+      type: OBJECT_TYPES.ARCHIMEDES_SCREW,
+      label: 'Archimedes Screw-Pump (Upper Aqueduct)',
+      platformId: 'upper-aqueduct-deck',
+      x: 444,
+      y: yOf('upper-aqueduct-deck', 318),
+      width: 46,
+      height: 38,
+      mass: 4.0,
+      rotation: 0,
+      angularVelocity: 2.4,
+      direction: 1,
+      flowOffset: 0,
+      pumpRate: 2.4,
+      active: true,
+      hovered: false,
+      selected: false,
+      phase: 1.1,
+    });
   }
 
   return objects;

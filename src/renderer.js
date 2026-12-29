@@ -43,6 +43,8 @@ export class Renderer {
       this._drawLevelIntro(game);
     } else if (game.state === GAME_STATES.VICTORY) {
       this._drawVictoryScreen(game);
+    } else if (game.state === GAME_STATES.FAILED) {
+      this._drawFailedScreen(game);
     } else {
       this._drawPlayingHud(game);
       this._drawCisternProgressPanel(game);
@@ -471,6 +473,26 @@ export class Renderer {
         ctx.fillStyle = p.timber;
         ctx.fillRect(px - 3, outcrop.y + 6, 3, 86);
       }
+    }
+
+    // Timber trestle supports under Level 3 Upper Aqueduct Deck
+    const aqueductDeck = game.environment.platforms.find((pl) => pl.id === 'upper-aqueduct-deck');
+    if (aqueductDeck) {
+      for (const px of [aqueductDeck.x + 16, aqueductDeck.x + aqueductDeck.width - 16]) {
+        ctx.fillStyle = p.timberDark;
+        ctx.fillRect(px - 4, aqueductDeck.y + 6, 8, 92);
+        ctx.fillStyle = p.timber;
+        ctx.fillRect(px - 3, aqueductDeck.y + 6, 3, 92);
+      }
+      // Diagonal cross-brace
+      ctx.strokeStyle = p.timberDark;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(aqueductDeck.x + 16, aqueductDeck.y + 12);
+      ctx.lineTo(aqueductDeck.x + aqueductDeck.width - 16, aqueductDeck.y + 72);
+      ctx.moveTo(aqueductDeck.x + aqueductDeck.width - 16, aqueductDeck.y + 12);
+      ctx.lineTo(aqueductDeck.x + 16, aqueductDeck.y + 72);
+      ctx.stroke();
     }
 
     for (const plat of game.environment.platforms) {
@@ -1648,6 +1670,59 @@ export class Renderer {
     ctx.restore();
   }
 
+  _drawFailedScreen(game) {
+    const ctx = this.ctx;
+    const p = this.palette;
+    const stats = game.getCisternStats();
+
+    ctx.fillStyle = 'rgba(4, 10, 20, 0.52)';
+    ctx.fillRect(0, 0, this.width, this.height);
+
+    const cardW = 480;
+    const cardH = 275;
+    const cardX = (this.width - cardW) / 2;
+    const cardY = 152;
+
+    ctx.save();
+    ctx.fillStyle = p.uiPanel;
+    ctx.strokeStyle = p.towerStripe;
+    ctx.lineWidth = 2;
+    this._roundRect(ctx, cardX, cardY, cardW, cardH, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ff9b7a';
+    ctx.font = '700 13px system-ui, sans-serif';
+    ctx.fillText(`LEVEL ${game.level.number}  •  WATCH TIMER EXPIRED`, this.width / 2, cardY + 46);
+
+    ctx.fillStyle = p.uiText;
+    ctx.font = '700 34px Georgia, "Times New Roman", serif';
+    ctx.fillText('CISTERNS LOW!', this.width / 2, cardY + 92);
+
+    ctx.fillStyle = p.uiMuted;
+    ctx.font = '14px system-ui, sans-serif';
+    ctx.fillText(
+      `Reached ${stats.currentVolume} / ${game.level.targetVolume} L  •  Keep both transfer paths flowing!`,
+      this.width / 2,
+      cardY + 132
+    );
+
+    const btn = game.retryButton;
+    ctx.fillStyle = btn.hovered ? p.uiAccentHover : p.uiAccent;
+    this._roundRect(ctx, btn.x, btn.y, btn.width, btn.height, 8);
+    ctx.fill();
+
+    ctx.fillStyle = '#091524';
+    ctx.font = '700 15px system-ui, sans-serif';
+    ctx.fillText(`RETRY LEVEL ${game.level.number} ↻`, btn.x + btn.width / 2, btn.y + 32);
+
+    ctx.fillStyle = p.uiMuted;
+    ctx.font = '12px system-ui, sans-serif';
+    ctx.fillText('Press SPACE / ENTER to retry  •  ESC: Main Menu', this.width / 2, cardY + 254);
+    ctx.restore();
+  }
+
   _drawPlayingHud(game) {
     const ctx = this.ctx;
     const p = this.palette;
@@ -1710,6 +1785,31 @@ export class Renderer {
       : `Objective: ${game.level.objectiveText} (${targetPct}%)`;
     ctx.fillText(objText, cardX + 14, cardY + 52);
     ctx.restore();
+
+    // Top-center Watch Timer pill on timed levels
+    if (game.level.timeLimit > 0) {
+      const secs = Math.ceil(game.level.timeRemaining);
+      const mins = Math.floor(secs / 60);
+      const rem = String(secs % 60).padStart(2, '0');
+      const timerW = 114;
+      const timerX = (this.width - timerW) / 2 + 12;
+      const timerY = 18;
+      const urgent = secs <= 15;
+
+      ctx.save();
+      ctx.fillStyle = p.uiPanel;
+      ctx.strokeStyle = urgent ? '#ff7b6b' : p.uiBorder;
+      ctx.lineWidth = urgent ? 1.6 : 1.2;
+      this._roundRect(ctx, timerX, timerY, timerW, 38, 9);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.font = '700 15px system-ui, sans-serif';
+      ctx.fillStyle = urgent ? '#ff9b7a' : secs <= 30 ? p.uiAccent : p.uiText;
+      ctx.fillText(`⏱ ${mins}:${rem}`, timerX + timerW / 2, timerY + 24);
+      ctx.restore();
+    }
 
     // 2. Bottom-center Clean Screw-Pump Controls Bar
     ctx.save();

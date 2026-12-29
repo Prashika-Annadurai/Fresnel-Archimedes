@@ -9,6 +9,7 @@ export const GAME_STATES = {
   LEVEL_INTRO: 'level_intro',
   PLAYING: 'playing',
   VICTORY: 'victory',
+  FAILED: 'failed',
 };
 
 export const LEVEL_CONFIGS = [
@@ -17,6 +18,7 @@ export const LEVEL_CONFIGS = [
     title: 'First Watch',
     layoutVariant: 'standard',
     drainRate: 0,
+    timeLimit: 0,
     intro: 'Begin the evening watch. Rotate the Archimedes screw-pumps to lift coastal water into the upper cisterns.',
     objectiveText: 'Fill upper cisterns to 400 L',
     targetVolume: 400,
@@ -28,6 +30,7 @@ export const LEVEL_CONFIGS = [
     title: 'Rising Tide',
     layoutVariant: 'extended',
     drainRate: 2.5,
+    timeLimit: 0,
     intro: 'New reef & cliff-ledge pump nodes are online! Chain water across all 4 screw nodes while the beacon boiler draws 2.5 L/s.',
     objectiveText: 'Fill upper cisterns to 550 L',
     targetVolume: 550,
@@ -37,35 +40,38 @@ export const LEVEL_CONFIGS = [
   {
     number: 3,
     title: 'Fresnel Surge',
-    layoutVariant: 'extended',
-    drainRate: 4.0,
-    intro: 'Night fog thickens along the headland. Keep the 4-node Archimedes chain turning against a 4 L/s draw.',
-    objectiveText: 'Fill upper cisterns to 700 L',
+    layoutVariant: 'level3',
+    drainRate: 3.5,
+    timeLimit: 95,
+    intro: 'Dual transfer paths! Route reef water via the Upper Aqueduct or Lower Jetty to beat the 95s watch timer.',
+    objectiveText: 'Fill upper cisterns to 700 L in 95s',
     targetVolume: 700,
-    initialWestVolume: 80,
-    initialEastVolume: 40,
+    initialWestVolume: 100,
+    initialEastVolume: 60,
   },
   {
     number: 4,
     title: 'Gale Watch',
-    layoutVariant: 'extended',
-    drainRate: 5.5,
-    intro: 'Strong coastal gusts sweep the pier. Maintain steady multi-node transfers to overcome the 5.5 L/s draw.',
-    objectiveText: 'Fill upper cisterns to 800 L',
+    layoutVariant: 'level3',
+    drainRate: 5.0,
+    timeLimit: 110,
+    intro: 'Strong coastal gusts sweep the pier. Use both transfer paths and anchor loose tokens before time runs out.',
+    objectiveText: 'Fill upper cisterns to 800 L in 110s',
     targetVolume: 800,
-    initialWestVolume: 60,
-    initialEastVolume: 40,
+    initialWestVolume: 80,
+    initialEastVolume: 50,
   },
   {
     number: 5,
     title: 'Grand Reservoir',
-    layoutVariant: 'extended',
-    drainRate: 7.0,
-    intro: 'Final watch! Power all 4 screw-pump nodes to fill the upper cisterns to 900 L against peak beacon demand.',
-    objectiveText: 'Fill upper cisterns to 900 L',
+    layoutVariant: 'level3',
+    drainRate: 6.5,
+    timeLimit: 120,
+    intro: 'Final watch! Power all 5 screw-pump nodes to fill the upper cisterns to 900 L against peak demand.',
+    objectiveText: 'Fill upper cisterns to 900 L in 120s',
     targetVolume: 900,
-    initialWestVolume: 50,
-    initialEastVolume: 50,
+    initialWestVolume: 60,
+    initialEastVolume: 60,
   },
 ];
 
@@ -246,6 +252,8 @@ export class Game {
       title: LEVEL_CONFIGS[0].title,
       layoutVariant: LEVEL_CONFIGS[0].layoutVariant,
       drainRate: LEVEL_CONFIGS[0].drainRate,
+      timeLimit: LEVEL_CONFIGS[0].timeLimit,
+      timeRemaining: LEVEL_CONFIGS[0].timeLimit,
       intro: LEVEL_CONFIGS[0].intro,
       objectiveText: LEVEL_CONFIGS[0].objectiveText,
       targetVolume: LEVEL_CONFIGS[0].targetVolume,
@@ -300,6 +308,14 @@ export class Game {
       x: width / 2 - 125,
       y: 344,
       width: 250,
+      height: 52,
+      hovered: false,
+    };
+
+    this.retryButton = {
+      x: width / 2 - 120,
+      y: 344,
+      width: 240,
       height: 52,
       hovered: false,
     };
@@ -399,6 +415,8 @@ export class Game {
         this._updatePlaying(dt, input);
       } else if (this.state === GAME_STATES.VICTORY) {
         this._updateVictoryScreen(dt, input);
+      } else if (this.state === GAME_STATES.FAILED) {
+        this._updateFailedScreen(dt, input);
       }
     } else {
       this.lighthouse.beamAngle = Math.sin(this.time * this.lighthouse.sweepSpeed) * 0.34 + 0.08;
@@ -555,6 +573,37 @@ export class Game {
     }
   }
 
+  _updateFailedScreen(dt, input) {
+    this.lighthouse.beamAngle = Math.sin(this.time * this.lighthouse.sweepSpeed) * 0.34 + 0.08;
+
+    if (input.wasKeyPressed('Escape')) {
+      this._startTransition(() => {
+        this.state = GAME_STATES.START;
+      });
+      return;
+    }
+
+    const mouse = input.getMousePos();
+    const btn = this.retryButton;
+    btn.hovered =
+      mouse.x >= btn.x &&
+      mouse.x <= btn.x + btn.width &&
+      mouse.y >= btn.y &&
+      mouse.y <= btn.y + btn.height;
+
+    const retryTriggered =
+      (btn.hovered && input.wasMouseClicked()) ||
+      input.wasKeyPressed('Space') ||
+      input.wasKeyPressed('Enter');
+
+    if (retryTriggered) {
+      this._startTransition(() => {
+        this.loadLevel(this.level.number);
+        this.state = GAME_STATES.PLAYING;
+      });
+    }
+  }
+
   loadLevel(levelNumber) {
     const cfg = LEVEL_CONFIGS.find((l) => l.number === levelNumber) ?? LEVEL_CONFIGS[0];
     this.level = {
@@ -562,6 +611,8 @@ export class Game {
       title: cfg.title,
       layoutVariant: cfg.layoutVariant,
       drainRate: cfg.drainRate,
+      timeLimit: cfg.timeLimit,
+      timeRemaining: cfg.timeLimit,
       intro: cfg.intro,
       objectiveText: cfg.objectiveText,
       targetVolume: cfg.targetVolume,
@@ -570,14 +621,23 @@ export class Game {
 
     this.environment.platforms = this._buildPlatforms(cfg.layoutVariant);
 
-    this.archimedesAssembly.links =
-      cfg.layoutVariant === 'extended'
-        ? [
-            { from: 'screw-reef', to: 'screw-mid' },
-            { from: 'screw-mid', to: 'screw-jetty' },
-            { from: 'screw-jetty', to: 'screw-cistern' },
-          ]
-        : [{ from: 'screw-jetty', to: 'screw-cistern' }];
+    if (cfg.layoutVariant === 'level3') {
+      this.archimedesAssembly.links = [
+        { from: 'screw-reef', to: 'screw-mid' },
+        { from: 'screw-mid', to: 'screw-aqueduct' },
+        { from: 'screw-mid', to: 'screw-jetty' },
+        { from: 'screw-aqueduct', to: 'screw-cistern' },
+        { from: 'screw-jetty', to: 'screw-cistern' },
+      ];
+    } else if (cfg.layoutVariant === 'extended') {
+      this.archimedesAssembly.links = [
+        { from: 'screw-reef', to: 'screw-mid' },
+        { from: 'screw-mid', to: 'screw-jetty' },
+        { from: 'screw-jetty', to: 'screw-cistern' },
+      ];
+    } else {
+      this.archimedesAssembly.links = [{ from: 'screw-jetty', to: 'screw-cistern' }];
+    }
 
     const west = this.environment.cisterns.find((c) => c.id === 'cistern-west');
     const east = this.environment.cisterns.find((c) => c.id === 'cistern-east');
@@ -678,7 +738,7 @@ export class Game {
       },
     ];
 
-    if (layoutVariant === 'extended') {
+    if (layoutVariant === 'extended' || layoutVariant === 'level3') {
       base.push(
         {
           id: 'mid-cliff-ledge',
@@ -705,13 +765,41 @@ export class Game {
       );
     }
 
+    if (layoutVariant === 'level3') {
+      base.push({
+        id: 'upper-aqueduct-deck',
+        label: 'Upper Aqueduct Deck',
+        x: 388,
+        y: 318,
+        width: 112,
+        height: 10,
+        kind: 'timber',
+        guardedLeft: true,
+        guardedRight: false,
+      });
+    }
+
     return base;
   }
 
   _updatePlaying(dt, input) {
     if (input.wasKeyPressed('Escape')) {
-      this.state = GAME_STATES.START;
+      this._startTransition(() => {
+        this.state = GAME_STATES.START;
+      });
       return;
+    }
+
+    // Countdown watch timer on timed levels (Levels 3+)
+    if (this.level.timeLimit > 0 && !this.level.completed) {
+      this.level.timeRemaining = Math.max(0, this.level.timeRemaining - dt);
+      if (this.level.timeRemaining <= 0) {
+        this.draggedScrew = null;
+        this._startTransition(() => {
+          this.state = GAME_STATES.FAILED;
+        });
+        return;
+      }
     }
 
     const mouse = input.getMousePos();
@@ -1003,10 +1091,19 @@ export class Game {
           }
         } else if (obj.liftProgress >= 1) {
           obj.liftProgress = 1;
-          const nextLink = links.find((l) => l.from === screw.id);
-          if (nextLink) {
+          const nextLinks = links.filter((l) => l.from === screw.id);
+          if (nextLinks.length > 0) {
+            // Choose the fastest active downstream link when multiple paths exist
+            let chosenLink = nextLinks[0];
+            if (nextLinks.length > 1) {
+              chosenLink = nextLinks.reduce((best, candidate) => {
+                const bestVel = screwsById.get(best.to)?.angularVelocity ?? -999;
+                const candVel = screwsById.get(candidate.to)?.angularVelocity ?? -999;
+                return candVel > bestVel ? candidate : best;
+              }, nextLinks[0]);
+            }
             obj.transferProgress = 0;
-            obj.transferLink = nextLink;
+            obj.transferLink = chosenLink;
             obj.transportState = 'transferring';
             this._spawnWaterSplash(outletX, outletY - 8, 6, false);
           } else {
