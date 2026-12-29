@@ -1170,17 +1170,6 @@ export class Renderer {
         this._drawBeaconPrism(obj, game.time);
       } else if (obj.type === OBJECT_TYPES.ARCHIMEDES_SCREW) {
         this._drawArchimedesScrew(obj, game.time);
-        if (isPlaying && obj.stress > 15) {
-          ctx.save();
-          const barW = 32;
-          const barX = obj.x - barW / 2;
-          const barY = obj.y - obj.height - 12;
-          ctx.fillStyle = 'rgba(10, 18, 28, 0.85)';
-          ctx.fillRect(barX, barY, barW, 4);
-          ctx.fillStyle = obj.stress > 70 ? '#ff6b5b' : p.uiAccent;
-          ctx.fillRect(barX, barY, barW * (obj.stress / 100), 4);
-          ctx.restore();
-        }
       }
 
       // Interactive highlight & tooltip in playing mode
@@ -1797,13 +1786,13 @@ export class Renderer {
     const p = this.palette;
     const stats = game.getCisternStats();
 
-    ctx.fillStyle = 'rgba(4, 10, 20, 0.52)';
+    ctx.fillStyle = 'rgba(4, 10, 20, 0.56)';
     ctx.fillRect(0, 0, this.width, this.height);
 
-    const cardW = 480;
-    const cardH = 275;
+    const cardW = 500;
+    const cardH = 304;
     const cardX = (this.width - cardW) / 2;
-    const cardY = 152;
+    const cardY = 140;
 
     ctx.save();
     ctx.fillStyle = p.uiPanel;
@@ -1816,18 +1805,26 @@ export class Renderer {
     ctx.textAlign = 'center';
     ctx.fillStyle = '#ff9b7a';
     ctx.font = '700 13px system-ui, sans-serif';
-    ctx.fillText(`LEVEL ${game.level.number}  •  WATCH FAILED`, this.width / 2, cardY + 46);
+    ctx.fillText(`LEVEL ${game.level.number}  •  WATCH FAILED`, this.width / 2, cardY + 42);
 
     ctx.fillStyle = p.uiText;
-    ctx.font = '700 32px Georgia, "Times New Roman", serif';
-    ctx.fillText('SYSTEM FAILURE', this.width / 2, cardY + 90);
+    ctx.font = '700 38px Georgia, "Times New Roman", serif';
+    ctx.fillText('GAME OVER', this.width / 2, cardY + 88);
 
+    // Specific lose reason
     ctx.fillStyle = p.uiMuted;
     ctx.font = '14px system-ui, sans-serif';
-    const reason =
-      game.failReason ||
-      `Reached ${stats.currentVolume} / ${game.level.targetVolume} L before watch ended.`;
-    this._drawWrappedText(ctx, reason, this.width / 2, cardY + 126, cardW - 60, 20);
+    const reason = game.failReason || 'Upper cisterns could not be filled in time.';
+    this._drawWrappedText(ctx, reason, this.width / 2, cardY + 122, cardW - 64, 20);
+
+    // Risk & water stats summary
+    ctx.fillStyle = p.uiText;
+    ctx.font = '600 12px system-ui, sans-serif';
+    ctx.fillText(
+      `Stored: ${stats.currentVolume}/${game.level.targetVolume} L   •   Failed Transfers: ${game.failedTransfers}/${game.maxFailedTransfers}   •   Tokens Lost: ${game.lostTokens}/${game.maxLostTokens}`,
+      this.width / 2,
+      cardY + 178
+    );
 
     const btn = game.retryButton;
     ctx.fillStyle = btn.hovered ? p.uiAccentHover : p.uiAccent;
@@ -1836,11 +1833,11 @@ export class Renderer {
 
     ctx.fillStyle = '#091524';
     ctx.font = '700 15px system-ui, sans-serif';
-    ctx.fillText(`INSTANT RETRY ↻`, btn.x + btn.width / 2, btn.y + 32);
+    ctx.fillText(`INSTANT RETRY (LEVEL ${game.level.number}) ↻`, btn.x + btn.width / 2, btn.y + 32);
 
     ctx.fillStyle = p.uiMuted;
     ctx.font = '12px system-ui, sans-serif';
-    ctx.fillText('Press SPACE, ENTER or R to retry  •  ESC: Main Menu', this.width / 2, cardY + 254);
+    ctx.fillText('Click button or press R / SPACE / ENTER  •  ESC: Main Menu', this.width / 2, cardY + 282);
     ctx.restore();
   }
 
@@ -1907,22 +1904,7 @@ export class Renderer {
     ctx.fillText(objText, cardX + 14, cardY + 52);
     ctx.restore();
 
-    // Top-center Controls: Mute Toggle, Watch Timer (if timed), and Instant Retry
-    const muteBtn = game.muteButton;
-    ctx.save();
-    ctx.fillStyle = muteBtn.hovered ? 'rgba(245, 185, 66, 0.25)' : p.uiPanel;
-    ctx.strokeStyle = muteBtn.hovered ? p.uiAccent : p.uiBorder;
-    ctx.lineWidth = 1.2;
-    this._roundRect(ctx, muteBtn.x, muteBtn.y, muteBtn.width, muteBtn.height, 8);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.textAlign = 'center';
-    ctx.font = '15px system-ui, sans-serif';
-    ctx.fillStyle = game.audio?.muted ? p.uiMuted : p.uiText;
-    ctx.fillText(game.audio?.muted ? '🔇' : '🔊', muteBtn.x + muteBtn.width / 2, muteBtn.y + 23);
-    ctx.restore();
-
+    // Top-center Watch Timer pill on timed levels
     if (game.level.timeLimit > 0) {
       const secs = Math.ceil(game.level.timeRemaining);
       const mins = Math.floor(secs / 60);
@@ -1936,36 +1918,21 @@ export class Renderer {
       ctx.fillStyle = p.uiPanel;
       ctx.strokeStyle = urgent ? '#ff7b6b' : p.uiBorder;
       ctx.lineWidth = urgent ? 1.6 : 1.2;
-      this._roundRect(ctx, timerX, timerY, timerW, 36, 9);
+      this._roundRect(ctx, timerX, timerY, timerW, 38, 9);
       ctx.fill();
       ctx.stroke();
 
       ctx.textAlign = 'center';
       ctx.font = '700 15px system-ui, sans-serif';
       ctx.fillStyle = urgent ? '#ff9b7a' : secs <= 30 ? p.uiAccent : p.uiText;
-      ctx.fillText(`⏱ ${mins}:${rem}`, timerX + timerW / 2, timerY + 23);
+      ctx.fillText(`⏱ ${mins}:${rem}`, timerX + timerW / 2, timerY + 24);
       ctx.restore();
     }
-
-    const retryBtn = game.instantRetryButton;
-    ctx.save();
-    ctx.fillStyle = retryBtn.hovered ? p.uiAccentHover : p.uiPanel;
-    ctx.strokeStyle = retryBtn.hovered ? p.uiAccentHover : p.uiBorder;
-    ctx.lineWidth = 1.2;
-    this._roundRect(ctx, retryBtn.x, retryBtn.y, retryBtn.width, retryBtn.height, 8);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.textAlign = 'center';
-    ctx.font = '700 12px system-ui, sans-serif';
-    ctx.fillStyle = retryBtn.hovered ? '#091524' : p.uiText;
-    ctx.fillText('↻ RETRY', retryBtn.x + retryBtn.width / 2, retryBtn.y + 22);
-    ctx.restore();
 
     // 2. Bottom-center Clean Screw-Pump Controls Bar
     ctx.save();
     const hintText =
-      'Screw: Drag / Wheel / A-D  •  R: Reverse  •  X: Instant Retry  •  M: Sound  •  ESC: Menu';
+      'Rotate Screw-Pumps: Drag Pump  •  Scroll Wheel  •  A / D or ← / →  •  R: Reverse  •  ESC: Menu';
     ctx.font = '12px system-ui, sans-serif';
     const barW = Math.min(this.width - 40, ctx.measureText(hintText).width + 36);
     const barH = 30;
@@ -2046,13 +2013,15 @@ export class Renderer {
       ctx.fillRect(barX + barW * frac, barY + 1, 1, barH - 2);
     }
 
-    // Delivered water counter & active draw rate footer
+    // Delivered water counter, draw rate & risk counters footer
     ctx.font = '11px system-ui, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillStyle = p.uiMuted;
-    const drainNote = game.level.drainRate > 0 ? `  •  Draw: -${game.level.drainRate} L/s` : '';
+    const hasRisk = game.failedTransfers > 0 || game.lostTokens > 0;
+    ctx.fillStyle = hasRisk ? '#ff9b7a' : p.uiMuted;
+    const drainNote = game.level.drainRate > 0 ? ` • -${game.level.drainRate}L/s` : '';
+    const riskNote = ` • Fail:${game.failedTransfers}/${game.maxFailedTransfers} • Lost:${game.lostTokens}/${game.maxLostTokens}`;
     ctx.fillText(
-      `Delivered: +${stats.deliveredVolume} L (${stats.deliveredCount})${drainNote}`,
+      `+${stats.deliveredVolume}L${drainNote}${riskNote}`,
       panelX + 14,
       panelY + 56
     );

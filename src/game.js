@@ -96,11 +96,10 @@ export const LEVEL_CONFIGS = [
 ];
 
 export class Game {
-  constructor({ width, height, assets, audio = null }) {
+  constructor({ width, height, assets }) {
     this.width = width;
     this.height = height;
     this.assets = assets;
-    this.audio = audio;
 
     this.state = GAME_STATES.START;
     this.time = 0;
@@ -250,12 +249,12 @@ export class Game {
     this.dragDistance = 0;
     this.waterDeliveredCount = 0;
     this.waterDeliveredVolume = 0;
+    this.failedTransfers = 0;
+    this.maxFailedTransfers = 3;
+    this.lostTokens = 0;
+    this.maxLostTokens = 2;
+    this.failReason = '';
     this.waterEffects = [];
-    this.tokensLostCount = 0;
-    this.failReason = '';
-    this.tokensLostCount = 0;
-    this.maxTokensLost = 3;
-    this.failReason = '';
     this.wind = {
       active: false,
       timer: 3.5,
@@ -349,22 +348,6 @@ export class Game {
       hovered: false,
     };
 
-    this.instantRetryButton = {
-      x: width / 2 + 78,
-      y: 18,
-      width: 82,
-      height: 36,
-      hovered: false,
-    };
-
-    this.muteButton = {
-      x: width / 2 - 96,
-      y: 18,
-      width: 36,
-      height: 36,
-      hovered: false,
-    };
-
     this.stars = this._createStars(60);
     this.clouds = this._createClouds(5);
     this.smokePuffs = this._createSmokePuffs(6);
@@ -411,14 +394,6 @@ export class Game {
   update(dt, input) {
     this.time += dt;
 
-    if (input.wasMouseClicked() || input.keysPressed.size > 0) {
-      this.audio?.unlock();
-    }
-    if (input.wasKeyPressed('KeyM')) {
-      this.audio?.toggleMute();
-    }
-    this.audio?.update(this.wind.strength, this.wind.maxStrength);
-
     for (const cloud of this.clouds) {
       cloud.x += cloud.speed * dt;
       if (cloud.x - 140 > this.width) {
@@ -448,21 +423,6 @@ export class Game {
         obj.flowOffset += obj.angularVelocity * dt * 0.16;
         if (Math.abs(obj.angularVelocity) > 0.15) {
           obj.direction = obj.angularVelocity >= 0 ? 1 : -1;
-        }
-
-        // Pump rotation stress: excessive speed or hard reverse builds mechanical stress
-        if (this.state === GAME_STATES.PLAYING) {
-          if (Math.abs(obj.angularVelocity) > 10.8 || obj.angularVelocity < -6.5) {
-            obj.stress = Math.min(100, (obj.stress ?? 0) + 34 * dt);
-            if (obj.stress >= 100) {
-              this.triggerFail(
-                'Pump over-torque! A screw-pump jammed from excessive speed or hard reverse.'
-              );
-              return;
-            }
-          } else {
-            obj.stress = Math.max(0, (obj.stress ?? 0) - 20 * dt);
-          }
         }
       }
     }
@@ -667,22 +627,16 @@ export class Game {
       input.wasKeyPressed('KeyR');
 
     if (retryTriggered) {
-      this.instantRetry();
+      this.loadLevel(this.level.number);
+      this.state = GAME_STATES.PLAYING;
     }
   }
 
-  triggerFail(reason) {
-    if (this.state !== GAME_STATES.PLAYING) return;
+  _triggerGameOver(reason) {
+    if (this.state === GAME_STATES.FAILED || this.level.completed) return;
     this.failReason = reason;
     this.draggedScrew = null;
     this.state = GAME_STATES.FAILED;
-  }
-
-  instantRetry() {
-    this.transition.phase = 'idle';
-    this.transition.alpha = 0;
-    this.loadLevel(this.level.number);
-    this.state = GAME_STATES.PLAYING;
   }
 
   loadLevel(levelNumber) {
@@ -810,26 +764,14 @@ export class Game {
 
     this.waterDeliveredCount = 0;
     this.waterDeliveredVolume = 0;
+    this.failedTransfers = 0;
+    this.lostTokens = 0;
+    this.failReason = '';
     this.waterEffects = [];
-    this.tokensLostCount = 0;
-    this.failReason = '';
-    this.tokensLostCount = 0;
-    this.maxTokensLost = 3;
-    this.failReason = '';
-    this.wind = {
-      active: false,
-      timer: 3.5,
-      gustDuration: 3.4,
-      cooldown: 5.5,
-      direction: 1,
-      strength: 0,
-      maxStrength: 46,
-      gustCount: 0,
-      streaks: this._createWindStreaks(22),
-    };
-
-    this.fogBands = this._createFogBands(LEVEL_CONFIGS[0].fogCount, LEVEL_CONFIGS[0].fogSlow);
-    this.transferObstacles = [];
+    this.wind.active = false;
+    this.wind.timer = 3.5;
+    this.wind.strength = 0;
+    this.wind.gustCount = 0;
     this.archimedesAssembly.transferCount = 0;
     this.archimedesAssembly.transferFlash = 0;
     this.archimedesAssembly.activeTransfer = false;
@@ -950,46 +892,16 @@ export class Game {
       return;
     }
 
-    const mouse = input.getMousePos();
-
-    // Instant Retry button & hotkey (X or Shift+R)
-    const retryBtn = this.instantRetryButton;
-    retryBtn.hovered =
-      mouse.x >= retryBtn.x &&
-      mouse.x <= retryBtn.x + retryBtn.width &&
-      mouse.y >= retryBtn.y &&
-      mouse.y <= retryBtn.y + retryBtn.height;
-
-    if (
-      (retryBtn.hovered && input.wasMouseClicked()) ||
-      input.wasKeyPressed('KeyX') ||
-      (input.isKeyDown('ShiftLeft') && input.wasKeyPressed('KeyR'))
-    ) {
-      this.instantRetry();
-      return;
-    }
-
-    // Coastal ambience mute toggle button
-    const muteBtn = this.muteButton;
-    muteBtn.hovered =
-      mouse.x >= muteBtn.x &&
-      mouse.x <= muteBtn.x + muteBtn.width &&
-      mouse.y >= muteBtn.y &&
-      mouse.y <= muteBtn.y + muteBtn.height;
-
-    if (muteBtn.hovered && input.wasMouseClicked()) {
-      this.audio?.toggleMute();
-      return;
-    }
-
     // Countdown watch timer on timed levels (Levels 3+)
     if (this.level.timeLimit > 0 && !this.level.completed) {
       this.level.timeRemaining = Math.max(0, this.level.timeRemaining - dt);
       if (this.level.timeRemaining <= 0) {
-        this.triggerFail('Watch timer expired before filling the upper cisterns!');
+        this._triggerGameOver('Watch timer expired before upper cisterns were filled.');
         return;
       }
     }
+
+    const mouse = input.getMousePos();
 
     // Update hover state on interactive objects first
     let hoveredObject = null;
@@ -1226,14 +1138,6 @@ export class Game {
         c.currentVolume -= take;
         remainingDrain -= take;
       }
-      const totalRemaining = this.environment.cisterns.reduce(
-        (sum, c) => sum + c.currentVolume,
-        0
-      );
-      if (totalRemaining <= 0) {
-        this.triggerFail('Upper cisterns ran completely dry!');
-        return;
-      }
     }
 
     for (const c of this.environment.cisterns) {
@@ -1346,6 +1250,14 @@ export class Game {
         if (blockingObstacle && step > 0 && obj.transferProgress >= 0.46) {
           obj.transferProgress = 0.46;
           step = 0;
+          obj.blockedTimer = (obj.blockedTimer ?? 0) + dt;
+          if (obj.blockedTimer >= 4.0) {
+            obj.blockedTimer = 0;
+            this._recordFailedTransfer(obj, fromScrew, blockingObstacle.x, blockingObstacle.y);
+            continue;
+          }
+        } else {
+          obj.blockedTimer = 0;
         }
 
         obj.transferProgress = Math.max(0, Math.min(1, obj.transferProgress + step));
@@ -1359,16 +1271,13 @@ export class Game {
           obj.screwId = toScrew.id;
           obj.liftProgress = 0.02;
           obj.transferLink = null;
+          obj.blockedTimer = 0;
           obj.transportState = 'lifting';
           this.archimedesAssembly.transferCount += 1;
           this.archimedesAssembly.transferFlash = 1.0;
           this._spawnWaterSplash(p2.x, p2.y, 10, true, 'TRANSFER!');
         } else if (obj.transferProgress <= 0 && step < 0) {
-          obj.screwId = fromScrew.id;
-          obj.liftProgress = 0.95;
-          obj.transferLink = null;
-          obj.transportState = 'lifting';
-          this._spawnWaterSplash(p0.x, p0.y, 6, true, 'RETURNED');
+          this._recordFailedTransfer(obj, fromScrew, p0.x, p0.y);
         }
       } else if (obj.transportState === 'delivering') {
         obj.deliveryProgress = Math.min(1, obj.deliveryProgress + dt * 0.85 * fogFactor);
@@ -1417,6 +1326,36 @@ export class Game {
     this.archimedesAssembly.activeTransfer = anyTransferring;
   }
 
+  _recordFailedTransfer(obj, fallbackScrew, fxX, fxY) {
+    this.failedTransfers += 1;
+    this._spawnWaterSplash(fxX, fxY, 10, true, 'TRANSFER FAILED!');
+
+    if (obj.id === 'parcel-shoal') {
+      obj.screwId = 'screw-shoal';
+    } else if (obj.id === 'parcel-reef') {
+      obj.screwId = 'screw-reef';
+    } else if (obj.id === 'parcel-jetty') {
+      obj.screwId = 'screw-jetty';
+    } else {
+      obj.screwId = fallbackScrew?.id ?? obj.screwId;
+    }
+
+    obj.transportState = 'resting';
+    obj.liftProgress = 0;
+    obj.transferProgress = 0;
+    obj.transferLink = null;
+    obj.deliveryProgress = 0;
+    obj.blockedTimer = 0;
+    obj.x = obj.homeX;
+    obj.y = obj.homeY;
+
+    if (this.state === GAME_STATES.PLAYING && this.failedTransfers >= this.maxFailedTransfers) {
+      this._triggerGameOver(
+        `Too many failed water transfers (${this.failedTransfers}/${this.maxFailedTransfers}). Clear sluices and keep pumps moving forward.`
+      );
+    }
+  }
+
   _collectWaterIntoCistern(targetCistern, volume) {
     const space = Math.max(0, targetCistern.capacity - targetCistern.currentVolume);
     const directAdd = Math.min(space, volume);
@@ -1445,9 +1384,6 @@ export class Game {
 
     this.waterDeliveredCount += 1;
     this.waterDeliveredVolume += totalAdded;
-    if (totalAdded > 0) {
-      this.audio?.playWaterChime();
-    }
 
     const stats = this.getCisternStats();
     if (stats.currentVolume >= this.level.targetVolume && !this.level.completed) {
@@ -1662,12 +1598,12 @@ export class Game {
         }
 
         if (obj.y >= 508) {
-          this.tokensLostCount += 1;
+          this.lostTokens += 1;
           this._spawnWaterSplash(obj.x, 504, 10, true, 'TOKEN LOST!');
           obj.respawnTimer = 2.6;
-          if (this.tokensLostCount >= this.maxTokensLost) {
-            this.triggerFail(
-              'Wind gusts swept 3 counterweight tokens off the unguarded ledges!'
+          if (this.lostTokens >= this.maxLostTokens) {
+            this._triggerGameOver(
+              `Too many lightweight tokens lost overboard (${this.lostTokens}/${this.maxLostTokens}). Click tokens to anchor them against wind gusts.`
             );
             return;
           }
