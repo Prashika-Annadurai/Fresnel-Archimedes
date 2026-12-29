@@ -1,0 +1,755 @@
+import { GAME_STATES } from './game.js';
+
+/**
+ * Renders the 1000x600 coastal lighthouse environment, platforms, lodges,
+ * upper cisterns, placement slots, and UI overlays.
+ */
+export class Renderer {
+  constructor(ctx, { width, height, assets }) {
+    this.ctx = ctx;
+    this.width = width;
+    this.height = height;
+    this.palette = assets.getPalette();
+  }
+
+  render(game) {
+    const ctx = this.ctx;
+    ctx.clearRect(0, 0, this.width, this.height);
+
+    this._drawSky(game);
+    this._drawClouds(game);
+    this._drawOcean(game);
+    this._drawDistantShip(game);
+    this._drawSeaStack(game);
+    this._drawBeam(game);
+    this._drawCliffs(game);
+    this._drawUpperCisterns(game);
+    this._drawPlatforms(game);
+    this._drawLodges(game);
+    this._drawLighthouse(game);
+    this._drawShorelineFoam(game);
+    this._drawPlacementSlots(game);
+
+    if (game.state === GAME_STATES.START) {
+      this._drawStartScreen(game);
+    } else {
+      this._drawPlayingHud(game);
+    }
+  }
+
+  _drawSky(game) {
+    const ctx = this.ctx;
+    const p = this.palette;
+
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, game.horizonY);
+    skyGrad.addColorStop(0, p.skyTop);
+    skyGrad.addColorStop(0.58, p.skyMid);
+    skyGrad.addColorStop(1, p.skyHorizon);
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, this.width, game.horizonY);
+
+    // Subtle atmospheric horizon band
+    const hGlow = ctx.createLinearGradient(0, game.horizonY - 70, 0, game.horizonY);
+    hGlow.addColorStop(0, 'rgba(69, 132, 178, 0)');
+    hGlow.addColorStop(1, p.horizonGlow);
+    ctx.fillStyle = hGlow;
+    ctx.fillRect(0, game.horizonY - 70, this.width, 70);
+
+    // Twinkling stars
+    for (const star of game.stars) {
+      const alpha = 0.35 + 0.55 * (0.5 + 0.5 * Math.sin(game.time * 1.8 + star.phase));
+      ctx.fillStyle = `rgba(231, 241, 255, ${alpha.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(star.x, star.y, star.radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Moon & halo
+    const moonX = 820;
+    const moonY = 96;
+    const halo = ctx.createRadialGradient(moonX, moonY, 12, moonX, moonY, 96);
+    halo.addColorStop(0, p.moonGlow);
+    halo.addColorStop(1, 'rgba(225, 238, 255, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(moonX, moonY, 96, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = p.moonCore;
+    ctx.beginPath();
+    ctx.arc(moonX, moonY, 23, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  _drawClouds(game) {
+    const ctx = this.ctx;
+    ctx.fillStyle = this.palette.cloud;
+
+    for (const cloud of game.clouds) {
+      ctx.save();
+      ctx.translate(cloud.x, cloud.y);
+      ctx.scale(cloud.scale, cloud.scale);
+      ctx.beginPath();
+      ctx.arc(0, 0, 28, 0, Math.PI * 2);
+      ctx.arc(28, -8, 34, 0, Math.PI * 2);
+      ctx.arc(62, -2, 26, 0, Math.PI * 2);
+      ctx.arc(32, 10, 26, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  _drawOcean(game) {
+    const ctx = this.ctx;
+    const p = this.palette;
+    const top = game.horizonY;
+
+    const seaGrad = ctx.createLinearGradient(0, top, 0, this.height);
+    seaGrad.addColorStop(0, p.seaSurface);
+    seaGrad.addColorStop(0.42, p.seaMid);
+    seaGrad.addColorStop(1, p.seaDeep);
+    ctx.fillStyle = seaGrad;
+    ctx.fillRect(0, top, this.width, this.height - top);
+
+    // Moon shimmer on the water
+    const shimmerGrad = ctx.createLinearGradient(820, top, 820, this.height);
+    shimmerGrad.addColorStop(0, 'rgba(237, 244, 255, 0.16)');
+    shimmerGrad.addColorStop(1, 'rgba(237, 244, 255, 0)');
+    ctx.fillStyle = shimmerGrad;
+    ctx.fillRect(790, top, 60, this.height - top);
+
+    // Layered animated ocean swells
+    const layers = [
+      { y: top + 18, amp: 3.5, freq: 0.02, speed: 1.0, color: 'rgba(24, 78, 120, 0.5)' },
+      { y: top + 54, amp: 5, freq: 0.015, speed: -0.9, color: 'rgba(15, 57, 92, 0.62)' },
+      { y: top + 102, amp: 6.5, freq: 0.012, speed: 1.35, color: 'rgba(10, 40, 68, 0.72)' },
+      { y: top + 154, amp: 8, freq: 0.01, speed: -1.15, color: 'rgba(7, 27, 47, 0.85)' },
+    ];
+
+    for (const layer of layers) {
+      ctx.beginPath();
+      ctx.moveTo(0, this.height);
+      for (let x = 0; x <= this.width; x += 20) {
+        const y = layer.y + Math.sin(x * layer.freq + game.time * layer.speed) * layer.amp;
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(this.width, this.height);
+      ctx.closePath();
+      ctx.fillStyle = layer.color;
+      ctx.fill();
+
+      ctx.beginPath();
+      for (let x = 0; x <= this.width; x += 20) {
+        const y = layer.y + Math.sin(x * layer.freq + game.time * layer.speed) * layer.amp;
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = p.seaFoam;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
+  }
+
+  _drawDistantShip(game) {
+    const ctx = this.ctx;
+    const bob = Math.sin(game.time * 1.8) * 2.5;
+    const x = game.ship.x;
+    const y = game.ship.baseY + bob;
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = '#0d1a29';
+
+    ctx.beginPath();
+    ctx.moveTo(-26, 0);
+    ctx.lineTo(26, 0);
+    ctx.lineTo(18, 9);
+    ctx.lineTo(-20, 9);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillRect(-6, -12, 12, 12);
+    ctx.fillRect(-1, -24, 2, 14);
+
+    ctx.fillStyle = '#ffd670';
+    ctx.beginPath();
+    ctx.arc(0, -25, 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  _drawSeaStack(game) {
+    const ctx = this.ctx;
+    const p = this.palette;
+
+    // Rocky sea stack on the right side supporting the Reef Beacon Shoal
+    ctx.fillStyle = p.cliffDark;
+    ctx.beginPath();
+    ctx.moveTo(806, 512);
+    ctx.lineTo(824, 446);
+    ctx.lineTo(840, 434);
+    ctx.lineTo(908, 434);
+    ctx.lineTo(930, 466);
+    ctx.lineTo(954, 516);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = p.cliffMid;
+    ctx.beginPath();
+    ctx.moveTo(828, 446);
+    ctx.lineTo(842, 436);
+    ctx.lineTo(898, 436);
+    ctx.lineTo(914, 488);
+    ctx.lineTo(848, 502);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = p.cliffMoss;
+    ctx.fillRect(838, 432, 66, 5);
+  }
+
+  _drawBeam(game) {
+    const ctx = this.ctx;
+    const p = this.palette;
+    const { lanternX, lanternY, beamAngle, beamSpread, beamLength } = game.lighthouse;
+
+    const a1 = beamAngle - beamSpread * 0.5;
+    const a2 = beamAngle + beamSpread * 0.5;
+    const endX = lanternX + Math.cos(beamAngle) * beamLength;
+    const endY = lanternY + Math.sin(beamAngle) * beamLength;
+
+    const grad = ctx.createLinearGradient(lanternX, lanternY, endX, endY);
+    grad.addColorStop(0, p.beamCore);
+    grad.addColorStop(0.55, p.beamMid);
+    grad.addColorStop(1, p.beamEdge);
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(lanternX, lanternY);
+    ctx.lineTo(
+      lanternX + Math.cos(a1) * beamLength,
+      lanternY + Math.sin(a1) * beamLength
+    );
+    ctx.lineTo(
+      lanternX + Math.cos(a2) * beamLength,
+      lanternY + Math.sin(a2) * beamLength
+    );
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  _drawCliffs() {
+    const ctx = this.ctx;
+    const p = this.palette;
+
+    // Upper western bluff (supports cisterns) + main headland + lower rocky shelf
+    ctx.fillStyle = p.cliffDark;
+    ctx.beginPath();
+    ctx.moveTo(0, 310);
+    ctx.lineTo(138, 310);
+    ctx.lineTo(156, 392);
+    ctx.lineTo(366, 392);
+    ctx.lineTo(384, 444);
+    ctx.lineTo(432, 466);
+    ctx.lineTo(465, 534);
+    ctx.lineTo(482, this.height);
+    ctx.lineTo(0, this.height);
+    ctx.closePath();
+    ctx.fill();
+
+    // Mid-tone rock strata
+    ctx.fillStyle = p.cliffMid;
+    ctx.beginPath();
+    ctx.moveTo(0, 326);
+    ctx.lineTo(126, 326);
+    ctx.lineTo(148, 404);
+    ctx.lineTo(352, 404);
+    ctx.lineTo(395, 486);
+    ctx.lineTo(255, 540);
+    ctx.lineTo(0, 520);
+    ctx.closePath();
+    ctx.fill();
+
+    // Lit granite facets
+    ctx.fillStyle = p.cliffLight;
+    ctx.beginPath();
+    ctx.moveTo(14, 336);
+    ctx.lineTo(122, 336);
+    ctx.lineTo(132, 396);
+    ctx.lineTo(340, 406);
+    ctx.lineTo(306, 442);
+    ctx.lineTo(128, 440);
+    ctx.lineTo(28, 386);
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle cliff rim highlights & coastal grass/moss trim
+    ctx.fillStyle = p.cliffMoss;
+    ctx.fillRect(0, 306, 138, 6);
+    ctx.fillRect(150, 388, 214, 6);
+
+    ctx.fillStyle = p.cliffMossHighlight;
+    ctx.fillRect(10, 306, 95, 3);
+    ctx.fillRect(160, 388, 175, 3);
+  }
+
+  _drawUpperCisterns(game) {
+    const ctx = this.ctx;
+    const p = this.palette;
+    const cisterns = game.environment.cisterns;
+
+    // Connecting pipework from upper cisterns down to lighthouse terrace
+    ctx.strokeStyle = p.pipeMetal;
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(56, 308);
+    ctx.lineTo(56, 322);
+    ctx.lineTo(144, 322);
+    ctx.lineTo(144, 388);
+    ctx.lineTo(172, 388);
+    ctx.stroke();
+
+    // Pipe joints
+    ctx.fillStyle = p.cisternBand;
+    ctx.fillRect(139, 344, 10, 5);
+    ctx.fillRect(139, 368, 10, 5);
+
+    for (const c of cisterns) {
+      // Timber support legs under each cistern
+      ctx.fillStyle = p.timberDark;
+      ctx.fillRect(c.x + 4, c.y + c.height - 6, 5, 10);
+      ctx.fillRect(c.x + c.width - 9, c.y + c.height - 6, 5, 10);
+
+      // Tank body
+      ctx.fillStyle = p.cisternBody;
+      this._roundRect(ctx, c.x, c.y, c.width, c.height, 6);
+      ctx.fill();
+
+      // Left highlight & right shading for cylindrical depth
+      ctx.fillStyle = p.cisternHighlight;
+      ctx.fillRect(c.x + 5, c.y + 4, 8, c.height - 8);
+      ctx.fillStyle = p.cisternShade;
+      ctx.fillRect(c.x + c.width - 10, c.y + 4, 7, c.height - 8);
+
+      // Riveted iron bands
+      ctx.fillStyle = p.cisternBand;
+      ctx.fillRect(c.x - 1, c.y + 12, c.width + 2, 4);
+      ctx.fillRect(c.x - 1, c.y + c.height - 16, c.width + 2, 4);
+
+      // Cap dome
+      ctx.fillStyle = p.cisternHighlight;
+      ctx.beginPath();
+      ctx.ellipse(c.x + c.width / 2, c.y + 2, c.width / 2, 5, 0, Math.PI, 0);
+      ctx.fill();
+
+      // Water-level sight glass on front
+      const glassX = c.x + c.width / 2 - 3;
+      const glassY = c.y + 18;
+      const glassH = c.height - 32;
+      ctx.fillStyle = '#0d1b28';
+      ctx.fillRect(glassX, glassY, 6, glassH);
+
+      const waterH = Math.max(4, glassH * c.fill);
+      ctx.fillStyle = p.cisternWater;
+      ctx.fillRect(glassX + 1, glassY + glassH - waterH, 4, waterH);
+    }
+
+    // Small brass valve wheel on the west cistern pipe
+    ctx.strokeStyle = p.uiAccent;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(118, 322, 6, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  _drawPlatforms(game) {
+    const ctx = this.ctx;
+    const p = this.palette;
+
+    // Timber pilings for the coastal jetty (drawn behind deck)
+    const jetty = game.environment.platforms.find((pl) => pl.id === 'coastal-jetty');
+    if (jetty) {
+      const pilings = [jetty.x + 18, jetty.x + 68, jetty.x + 116, jetty.x + jetty.width - 14];
+      for (const px of pilings) {
+        ctx.fillStyle = p.timberDark;
+        ctx.fillRect(px - 4, jetty.y + 6, 8, 66);
+        ctx.fillStyle = p.timber;
+        ctx.fillRect(px - 3, jetty.y + 6, 3, 66);
+      }
+    }
+
+    for (const plat of game.environment.platforms) {
+      if (plat.kind === 'timber') {
+        ctx.fillStyle = p.timber;
+        this._roundRect(ctx, plat.x, plat.y, plat.width, plat.height, 3);
+        ctx.fill();
+
+        ctx.fillStyle = p.timberLight;
+        ctx.fillRect(plat.x + 2, plat.y, plat.width - 4, 3);
+
+        // Plank seams
+        ctx.fillStyle = p.timberDark;
+        for (let sx = plat.x + 16; sx < plat.x + plat.width - 8; sx += 18) {
+          ctx.fillRect(sx, plat.y + 1, 1.5, plat.height - 2);
+        }
+      } else {
+        ctx.fillStyle = p.cliffRim;
+        this._roundRect(ctx, plat.x, plat.y, plat.width, plat.height, 3);
+        ctx.fill();
+        ctx.fillStyle = p.cliffLight;
+        ctx.fillRect(plat.x + 2, plat.y + 4, plat.width - 4, plat.height - 5);
+      }
+    }
+  }
+
+  _drawLodges(game) {
+    const ctx = this.ctx;
+    const p = this.palette;
+
+    for (const lodge of game.environment.lodges) {
+      const { x, y, width, height, chimneyX, chimneyY } = lodge;
+
+      // Chimney & rising smoke puffs
+      ctx.fillStyle = p.cliffMid;
+      ctx.fillRect(chimneyX - 5, chimneyY, 10, y - chimneyY + 6);
+
+      for (const puff of game.smokePuffs) {
+        const cycle = (game.time * 0.22 + puff.offset) % 1;
+        const px = chimneyX + Math.sin(cycle * 5 + puff.offset * 6) * 8 + cycle * 14;
+        const py = chimneyY - 6 - cycle * 44;
+        const radius = 3 + cycle * 8;
+        const alpha = (1 - cycle) * 0.22;
+        ctx.fillStyle = `rgba(205, 222, 240, ${alpha.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(px, py, radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Lodge walls
+      ctx.fillStyle = p.lodgeWall;
+      ctx.fillRect(x, y, width, height);
+      ctx.fillStyle = p.lodgeWallShade;
+      ctx.fillRect(x + width - 16, y, 16, height);
+
+      // Timber framing trim
+      ctx.fillStyle = p.timberDark;
+      ctx.fillRect(x, y, 4, height);
+      ctx.fillRect(x + width - 4, y, 4, height);
+      ctx.fillRect(x, y + height - 5, width, 5);
+
+      // Pitched slate roof
+      ctx.fillStyle = p.lodgeRoof;
+      ctx.beginPath();
+      ctx.moveTo(x - 8, y + 2);
+      ctx.lineTo(x + width / 2, y - 20);
+      ctx.lineTo(x + width + 8, y + 2);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = p.lodgeRoofEdge;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Door & warm glowing windows
+      const doorW = 14;
+      const doorH = 24;
+      ctx.fillStyle = p.timber;
+      ctx.fillRect(x + 14, y + height - doorH, doorW, doorH);
+
+      const winPositions =
+        width > 80 ? [x + 38, x + 64] : [x + 38];
+      for (const wx of winPositions) {
+        const wy = y + 16;
+        const glow = ctx.createRadialGradient(wx + 7, wy + 7, 2, wx + 7, wy + 7, 22);
+        glow.addColorStop(0, p.windowGlow);
+        glow.addColorStop(1, 'rgba(255, 207, 112, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(wx + 7, wy + 7, 22, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = p.windowWarm;
+        ctx.fillRect(wx, wy, 14, 14);
+        ctx.strokeStyle = p.timberDark;
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(wx, wy, 14, 14);
+      }
+    }
+  }
+
+  _drawLighthouse(game) {
+    const ctx = this.ctx;
+    const p = this.palette;
+    const { baseX, baseY, lanternX, lanternY } = game.lighthouse;
+
+    // Stone plinth foundation
+    ctx.fillStyle = p.cliffRim;
+    ctx.fillRect(baseX - 38, baseY - 14, 76, 14);
+    ctx.fillStyle = p.cliffLight;
+    ctx.fillRect(baseX - 36, baseY - 12, 72, 4);
+
+    // Tapered tower body in alternating cream & terracotta bands
+    const towerTopY = lanternY + 26;
+    const towerHeight = baseY - 14 - towerTopY;
+    const bottomHalfW = 30;
+    const topHalfW = 19;
+    const bands = 5;
+
+    for (let i = 0; i < bands; i++) {
+      const t0 = i / bands;
+      const t1 = (i + 1) / bands;
+      const y0 = towerTopY + towerHeight * t0;
+      const y1 = towerTopY + towerHeight * t1;
+      const w0 = topHalfW + (bottomHalfW - topHalfW) * t0;
+      const w1 = topHalfW + (bottomHalfW - topHalfW) * t1;
+
+      ctx.fillStyle = i % 2 === 0 ? p.towerLight : p.towerStripe;
+      ctx.beginPath();
+      ctx.moveTo(baseX - w0, y0);
+      ctx.lineTo(baseX + w0, y0);
+      ctx.lineTo(baseX + w1, y1);
+      ctx.lineTo(baseX - w1, y1);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Cylindrical right-side shading
+    ctx.fillStyle = p.towerShadow;
+    ctx.beginPath();
+    ctx.moveTo(baseX + 3, towerTopY);
+    ctx.lineTo(baseX + topHalfW, towerTopY);
+    ctx.lineTo(baseX + bottomHalfW, baseY - 14);
+    ctx.lineTo(baseX + 6, baseY - 14);
+    ctx.closePath();
+    ctx.fill();
+
+    // Spiral staircase windows & arched entrance door
+    ctx.fillStyle = p.windowWarm;
+    ctx.fillRect(baseX - 4, towerTopY + 34, 7, 11);
+    ctx.fillRect(baseX + 4, towerTopY + 86, 7, 11);
+    ctx.fillRect(baseX - 8, towerTopY + 136, 7, 11);
+
+    ctx.fillStyle = p.timberDark;
+    ctx.beginPath();
+    ctx.arc(baseX, baseY - 30, 8, Math.PI, 0);
+    ctx.lineTo(baseX + 8, baseY - 14);
+    ctx.lineTo(baseX - 8, baseY - 14);
+    ctx.closePath();
+    ctx.fill();
+
+    // Gallery deck & railing
+    ctx.fillStyle = p.lanternMetal;
+    ctx.fillRect(baseX - 27, towerTopY - 6, 54, 7);
+    ctx.strokeStyle = p.lanternMetalLight;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(baseX - 25, towerTopY - 14, 50, 8);
+
+    // Lantern glass housing
+    ctx.fillStyle = 'rgba(255, 232, 160, 0.25)';
+    ctx.fillRect(lanternX - 15, lanternY - 12, 30, 28);
+    ctx.strokeStyle = p.lanternMetal;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(lanternX - 15, lanternY - 12, 30, 28);
+
+    // Fresnel lens core glow
+    const lampGlow = ctx.createRadialGradient(lanternX, lanternY, 2, lanternX, lanternY, 34);
+    lampGlow.addColorStop(0, '#ffffff');
+    lampGlow.addColorStop(0.35, p.lampGlow);
+    lampGlow.addColorStop(1, 'rgba(255, 230, 153, 0)');
+    ctx.fillStyle = lampGlow;
+    ctx.beginPath();
+    ctx.arc(lanternX, lanternY, 34, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Patinated copper dome & lightning finial
+    ctx.fillStyle = p.copperDome;
+    ctx.beginPath();
+    ctx.arc(lanternX, lanternY - 12, 17, Math.PI, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = p.copperHighlight;
+    ctx.beginPath();
+    ctx.arc(lanternX - 4, lanternY - 14, 10, Math.PI, Math.PI * 1.55);
+    ctx.strokeStyle = p.copperHighlight;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.fillStyle = p.lanternMetal;
+    ctx.fillRect(lanternX - 1.5, lanternY - 37, 3, 10);
+  }
+
+  _drawShorelineFoam(game) {
+    const ctx = this.ctx;
+    const p = this.palette;
+    const pulse = 0.65 + 0.35 * Math.sin(game.time * 2.4);
+
+    ctx.save();
+    ctx.strokeStyle = p.splashFoam;
+    ctx.lineWidth = 2.5;
+    ctx.globalAlpha = pulse;
+
+    // Foam around cliff base
+    ctx.beginPath();
+    ctx.moveTo(395, 514);
+    ctx.quadraticCurveTo(432, 506 + Math.sin(game.time * 2) * 3, 472, 518);
+    ctx.stroke();
+
+    // Foam around east sea-stack
+    ctx.beginPath();
+    ctx.moveTo(800, 512);
+    ctx.quadraticCurveTo(880, 504 + Math.cos(game.time * 2.2) * 3, 958, 514);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  _drawPlacementSlots(game) {
+    const ctx = this.ctx;
+    const p = this.palette;
+    const isPlaying = game.state === GAME_STATES.PLAYING;
+
+    for (const slot of game.placementSlots) {
+      const isSelected = game.selectedSlot?.id === slot.id;
+      const active = isPlaying && (slot.hovered || isSelected);
+
+      // Base mounting plate visible on platforms/lodges/cisterns
+      ctx.save();
+      ctx.fillStyle = active ? p.slotHover : p.slotIdle;
+      ctx.strokeStyle = active ? p.uiAccent : p.slotBorder;
+      ctx.lineWidth = active ? 2 : 1.2;
+
+      const rx = slot.x - slot.width / 2;
+      const ry = slot.y - 6;
+      this._roundRect(ctx, rx, ry, slot.width, 6, 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Subtle anchor marker above slot when in active play mode
+      if (isPlaying) {
+        const pulse = 0.45 + 0.35 * Math.sin(game.time * 3 + slot.x * 0.02);
+        ctx.strokeStyle = active ? p.uiAccent : `rgba(186, 224, 255, ${pulse.toFixed(2)})`;
+        ctx.setLineDash([3, 3]);
+        ctx.strokeRect(rx + 2, ry - 18, slot.width - 4, 15);
+        ctx.setLineDash([]);
+
+        if (active) {
+          ctx.font = '600 11px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          const labelW = ctx.measureText(slot.label).width + 16;
+          const labelX = Math.max(8, Math.min(this.width - labelW - 8, slot.x - labelW / 2));
+          const labelY = ry - 44;
+
+          ctx.fillStyle = p.uiPanel;
+          ctx.strokeStyle = p.uiAccent;
+          ctx.lineWidth = 1;
+          this._roundRect(ctx, labelX, labelY, labelW, 22, 5);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = p.uiText;
+          ctx.fillText(slot.label, labelX + labelW / 2, labelY + 15);
+        }
+      }
+
+      ctx.restore();
+    }
+  }
+
+  _drawStartScreen(game) {
+    const ctx = this.ctx;
+    const p = this.palette;
+
+    ctx.fillStyle = 'rgba(4, 10, 20, 0.38)';
+    ctx.fillRect(0, 0, this.width, this.height);
+
+    const cardW = 480;
+    const cardH = 270;
+    const cardX = (this.width - cardW) / 2;
+    const cardY = 155;
+
+    ctx.save();
+    ctx.fillStyle = p.uiPanel;
+    ctx.strokeStyle = p.uiBorder;
+    ctx.lineWidth = 1.5;
+    this._roundRect(ctx, cardX, cardY, cardW, cardH, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = p.uiAccent;
+    ctx.font = '600 13px system-ui, sans-serif';
+    ctx.fillText('COASTAL LIGHTHOUSE WATCH', this.width / 2, cardY + 46);
+
+    ctx.fillStyle = p.uiText;
+    ctx.font = '700 40px Georgia, "Times New Roman", serif';
+    ctx.fillText('FRESNEL BEACON', this.width / 2, cardY + 96);
+
+    ctx.fillStyle = p.uiMuted;
+    ctx.font = '15px system-ui, sans-serif';
+    ctx.fillText(
+      'Sweep the coastal waters and guide vessels safely past the rocks.',
+      this.width / 2,
+      cardY + 132
+    );
+
+    const btn = game.startButton;
+    ctx.fillStyle = btn.hovered ? p.uiAccentHover : p.uiAccent;
+    this._roundRect(ctx, btn.x, btn.y, btn.width, btn.height, 8);
+    ctx.fill();
+
+    ctx.fillStyle = '#091524';
+    ctx.font = '700 16px system-ui, sans-serif';
+    ctx.fillText('START WATCH', btn.x + btn.width / 2, btn.y + 33);
+
+    ctx.fillStyle = p.uiMuted;
+    ctx.font = '12px system-ui, sans-serif';
+    ctx.fillText(
+      'Click START WATCH or press SPACE / ENTER',
+      this.width / 2,
+      cardY + 248
+    );
+    ctx.restore();
+  }
+
+  _drawPlayingHud(game) {
+    const ctx = this.ctx;
+    const p = this.palette;
+
+    ctx.save();
+    ctx.font = '13px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    const text = game.selectedSlot
+      ? `Selected: ${game.selectedSlot.label} (${game.selectedSlot.category})  •  ESC: Menu`
+      : 'Aim Beam: Mouse or W/S  •  Click Mounts to Inspect  •  ESC: Menu';
+    const hudW = Math.max(360, ctx.measureText(text).width + 32);
+    ctx.fillStyle = p.uiPanel;
+    ctx.strokeStyle = p.uiBorder;
+    ctx.lineWidth = 1;
+    this._roundRect(ctx, 20, 18, hudW, 38, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = p.uiText;
+    ctx.fillText(text, 34, 42);
+    ctx.restore();
+  }
+
+  _roundRect(ctx, x, y, width, height, radius) {
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.lineTo(x + width - radius, y);
+    ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+    ctx.lineTo(x + width, y + height - radius);
+    ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+    ctx.lineTo(x + radius, y + height);
+    ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+    ctx.lineTo(x, y + radius);
+    ctx.quadraticCurveTo(x, y, x + radius, y);
+    ctx.closePath();
+  }
+}
