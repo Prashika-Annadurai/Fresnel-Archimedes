@@ -39,6 +39,7 @@ export class Renderer {
       this._drawStartScreen(game);
     } else {
       this._drawPlayingHud(game);
+      this._drawCisternProgressPanel(game);
     }
   }
 
@@ -325,6 +326,14 @@ export class Renderer {
     ctx.fillRect(139, 344, 10, 5);
     ctx.fillRect(139, 368, 10, 5);
 
+    // Upper balance pipe connecting West and East cisterns
+    ctx.strokeStyle = p.pipeMetal;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(78, 286);
+    ctx.lineTo(88, 286);
+    ctx.stroke();
+
     for (const c of cisterns) {
       // Timber support legs under each cistern
       ctx.fillStyle = p.timberDark;
@@ -353,16 +362,40 @@ export class Renderer {
       ctx.ellipse(c.x + c.width / 2, c.y + 2, c.width / 2, 5, 0, Math.PI, 0);
       ctx.fill();
 
-      // Water-level sight glass on front
-      const glassX = c.x + c.width / 2 - 3;
-      const glassY = c.y + 18;
-      const glassH = c.height - 32;
-      ctx.fillStyle = '#0d1b28';
-      ctx.fillRect(glassX, glassY, 6, glassH);
+      // Graduated water-level sight glass on front
+      const glassW = 10;
+      const glassX = c.x + c.width / 2 - glassW / 2;
+      const glassY = c.y + 16;
+      const glassH = c.height - 30;
+      ctx.fillStyle = '#0b1824';
+      ctx.fillRect(glassX, glassY, glassW, glassH);
 
-      const waterH = Math.max(4, glassH * c.fill);
+      const fillRatio = c.displayFill ?? c.fill;
+      const waterH = Math.max(2, glassH * fillRatio);
+      const waterTop = glassY + glassH - waterH;
       ctx.fillStyle = c.flashTimer > 0 ? p.parcelWaterLight : p.cisternWater;
-      ctx.fillRect(glassX + 1, glassY + glassH - waterH, 4, waterH);
+      ctx.fillRect(glassX + 1, waterTop, glassW - 2, waterH);
+
+      // Bright water meniscus line
+      ctx.fillStyle = p.prismCore;
+      ctx.fillRect(glassX + 1, waterTop, glassW - 2, 1.5);
+
+      // Sight-glass tick marks (25%, 50%, 75%)
+      ctx.fillStyle = 'rgba(231, 241, 255, 0.45)';
+      for (const frac of [0.25, 0.5, 0.75]) {
+        const ty = glassY + glassH * (1 - frac);
+        ctx.fillRect(glassX + 1, ty, 3, 1);
+      }
+
+      // Percentage readout badge above each cistern
+      const pct = Math.round((c.fill ?? 0) * 100);
+      const badgeText = pct >= 100 ? 'FULL' : `${pct}%`;
+      ctx.save();
+      ctx.font = '700 10px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = pct >= 100 ? p.uiAccent : p.uiText;
+      ctx.fillText(badgeText, c.x + c.width / 2, c.y - 7);
+      ctx.restore();
 
       if (c.flashTimer > 0) {
         const pulse = Math.min(1, c.flashTimer);
@@ -1286,6 +1319,76 @@ export class Renderer {
 
     ctx.fillStyle = p.uiText;
     ctx.fillText(text, 34, 42);
+    ctx.restore();
+  }
+
+  _drawCisternProgressPanel(game) {
+    const ctx = this.ctx;
+    const p = this.palette;
+    const stats = game.getCisternStats();
+
+    const panelW = 264;
+    const panelH = 68;
+    const panelX = this.width - panelW - 20;
+    const panelY = 18;
+
+    ctx.save();
+    ctx.fillStyle = p.uiPanel;
+    ctx.strokeStyle = stats.percent >= 100 ? p.uiAccent : p.uiBorder;
+    ctx.lineWidth = 1.2;
+    this._roundRect(ctx, panelX, panelY, panelW, panelH, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    // Header row: title & volume ratio
+    ctx.font = '700 11px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = p.uiAccent;
+    ctx.fillText('UPPER CISTERNS', panelX + 14, panelY + 20);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = p.uiText;
+    ctx.fillText(
+      `${stats.currentVolume} / ${stats.totalCapacity} L (${stats.percent}%)`,
+      panelX + panelW - 14,
+      panelY + 20
+    );
+
+    // Visual filling progress bar
+    const barX = panelX + 14;
+    const barY = panelY + 29;
+    const barW = panelW - 28;
+    const barH = 12;
+
+    ctx.fillStyle = '#091522';
+    this._roundRect(ctx, barX, barY, barW, barH, 6);
+    ctx.fill();
+
+    const fillW = Math.max(0, (barW - 2) * stats.ratio);
+    if (fillW > 0) {
+      const barGrad = ctx.createLinearGradient(barX, barY, barX + barW, barY);
+      barGrad.addColorStop(0, p.cisternWater);
+      barGrad.addColorStop(1, p.parcelWaterLight);
+      ctx.fillStyle = barGrad;
+      this._roundRect(ctx, barX + 1, barY + 1, fillW, barH - 2, 5);
+      ctx.fill();
+    }
+
+    // Progress bar quarter ticks
+    ctx.fillStyle = 'rgba(231, 241, 255, 0.25)';
+    for (const frac of [0.25, 0.5, 0.75]) {
+      ctx.fillRect(barX + barW * frac, barY + 1, 1, barH - 2);
+    }
+
+    // Delivered water counter footer
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = p.uiMuted;
+    ctx.fillText(
+      `Delivered: +${stats.deliveredVolume} L (${stats.deliveredCount} parcels)`,
+      panelX + 14,
+      panelY + 56
+    );
     ctx.restore();
   }
 

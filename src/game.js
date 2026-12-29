@@ -34,8 +34,32 @@ export class Game {
     // Structured coastal environment geometry ready for gameplay systems
     this.environment = {
       cisterns: [
-        { id: 'cistern-west', x: 34, y: 246, width: 44, height: 64, fill: 0.78, flashTimer: 0 },
-        { id: 'cistern-east', x: 88, y: 256, width: 40, height: 54, fill: 0.62, flashTimer: 0 },
+        {
+          id: 'cistern-west',
+          label: 'West Cistern',
+          x: 34,
+          y: 246,
+          width: 44,
+          height: 64,
+          capacity: 500,
+          currentVolume: 120,
+          fill: 120 / 500,
+          displayFill: 120 / 500,
+          flashTimer: 0,
+        },
+        {
+          id: 'cistern-east',
+          label: 'East Cistern',
+          x: 88,
+          y: 256,
+          width: 40,
+          height: 54,
+          capacity: 400,
+          currentVolume: 80,
+          fill: 80 / 400,
+          displayFill: 80 / 400,
+          flashTimer: 0,
+        },
       ],
       lodges: [
         {
@@ -184,6 +208,7 @@ export class Game {
     this.draggedScrew = null;
     this.dragDistance = 0;
     this.waterDeliveredCount = 0;
+    this.waterDeliveredVolume = 0;
     this.waterEffects = [];
 
     this.archimedesAssembly = {
@@ -532,6 +557,8 @@ export class Game {
       if (c.flashTimer > 0) {
         c.flashTimer = Math.max(0, c.flashTimer - dt);
       }
+      c.fill = c.currentVolume / c.capacity;
+      c.displayFill += (c.fill - c.displayFill) * Math.min(1, 5.5 * dt);
     }
 
     let anyTransferring = false;
@@ -641,10 +668,9 @@ export class Game {
         obj.y = omt * omt * outletY + 2 * omt * t * ctrlY + t * t * endY;
 
         if (t >= 1) {
-          cistern.fill = Math.min(1, cistern.fill + 0.08);
-          cistern.flashTimer = 1.1;
-          this.waterDeliveredCount += 1;
-          this._spawnWaterSplash(endX, cistern.y + 2, 12, true, '+WATER');
+          const added = this._collectWaterIntoCistern(cistern, obj.volume ?? 100);
+          const label = added > 0 ? `+${added}L` : 'FULL';
+          this._spawnWaterSplash(endX, cistern.y + 2, 12, true, label);
 
           // Reset parcel back to its home intake
           if (obj.id === 'parcel-jetty' && lowerScrew) {
@@ -661,6 +687,55 @@ export class Game {
     }
 
     this.archimedesAssembly.activeTransfer = anyTransferring;
+  }
+
+  _collectWaterIntoCistern(targetCistern, volume) {
+    const space = Math.max(0, targetCistern.capacity - targetCistern.currentVolume);
+    const directAdd = Math.min(space, volume);
+    targetCistern.currentVolume += directAdd;
+    targetCistern.fill = targetCistern.currentVolume / targetCistern.capacity;
+    targetCistern.flashTimer = 1.15;
+
+    let totalAdded = directAdd;
+    let remaining = volume - directAdd;
+
+    // Overflow any excess water into the paired upper cistern
+    if (remaining > 0) {
+      for (const other of this.environment.cisterns) {
+        if (other.id === targetCistern.id) continue;
+        const otherSpace = Math.max(0, other.capacity - other.currentVolume);
+        const overflowAdd = Math.min(otherSpace, remaining);
+        if (overflowAdd > 0) {
+          other.currentVolume += overflowAdd;
+          other.fill = other.currentVolume / other.capacity;
+          other.flashTimer = 1.15;
+          totalAdded += overflowAdd;
+          remaining -= overflowAdd;
+        }
+      }
+    }
+
+    this.waterDeliveredCount += 1;
+    this.waterDeliveredVolume += totalAdded;
+    return Math.round(totalAdded);
+  }
+
+  getCisternStats() {
+    let currentVolume = 0;
+    let totalCapacity = 0;
+    for (const c of this.environment.cisterns) {
+      currentVolume += c.currentVolume;
+      totalCapacity += c.capacity;
+    }
+    const ratio = totalCapacity > 0 ? currentVolume / totalCapacity : 0;
+    return {
+      currentVolume: Math.round(currentVolume),
+      totalCapacity: Math.round(totalCapacity),
+      ratio,
+      percent: Math.round(ratio * 100),
+      deliveredCount: this.waterDeliveredCount,
+      deliveredVolume: Math.round(this.waterDeliveredVolume),
+    };
   }
 
   _spawnWaterSplash(x, y, count, withLabel, labelText = '+WATER') {
