@@ -211,6 +211,13 @@ export class Game {
     this.waterDeliveredVolume = 0;
     this.waterEffects = [];
 
+    this.level = {
+      number: 1,
+      objectiveText: 'Fill upper cisterns to 100%',
+      targetVolume: 900,
+      completed: false,
+    };
+
     this.archimedesAssembly = {
       lowerScrewId: 'screw-jetty',
       upperScrewId: 'screw-cistern',
@@ -717,6 +724,12 @@ export class Game {
 
     this.waterDeliveredCount += 1;
     this.waterDeliveredVolume += totalAdded;
+
+    const stats = this.getCisternStats();
+    if (stats.currentVolume >= this.level.targetVolume) {
+      this.level.completed = true;
+    }
+
     return Math.round(totalAdded);
   }
 

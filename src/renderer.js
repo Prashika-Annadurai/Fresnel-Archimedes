@@ -1287,38 +1287,78 @@ export class Renderer {
   _drawPlayingHud(game) {
     const ctx = this.ctx;
     const p = this.palette;
+    const stats = game.getCisternStats();
+
+    // 1. Top-left Level & Objective Card
+    const cardX = 20;
+    const cardY = 18;
+    const cardW = 340;
+    const cardH = 68;
 
     ctx.save();
-    ctx.font = '13px system-ui, sans-serif';
-    ctx.textAlign = 'left';
-    const avgFill = Math.round(
-      (game.environment.cisterns.reduce((sum, c) => sum + c.fill, 0) /
-        game.environment.cisterns.length) *
-        100
-    );
-    const cisternSummary = `Cisterns: ${avgFill}% (${game.waterDeliveredCount})  •  Transfers: ${game.archimedesAssembly.transferCount}`;
-
-    let text = `${cisternSummary}  •  Screw: A/D, Drag or Wheel  •  ESC: Menu`;
-    if (game.selectedObject?.type === OBJECT_TYPES.ARCHIMEDES_SCREW) {
-      const v = game.selectedObject.angularVelocity;
-      const dirLabel = Math.abs(v) > 0.25 ? (v >= 0 ? 'FWD ↻' : 'REV ↺') : 'IDLE';
-      text = `${cisternSummary}  •  ${game.selectedObject.label} [${dirLabel}]  •  R: Reverse`;
-    } else if (game.selectedObject) {
-      const stateLabel = game.selectedObject.active ? 'Active' : 'Idle';
-      text = `${cisternSummary}  •  ${game.selectedObject.label} (${stateLabel})  •  ESC: Menu`;
-    } else if (game.selectedSlot) {
-      text = `${cisternSummary}  •  ${game.selectedSlot.label} (${game.selectedSlot.category})`;
-    }
-    const hudW = Math.max(360, ctx.measureText(text).width + 32);
     ctx.fillStyle = p.uiPanel;
-    ctx.strokeStyle = p.uiBorder;
-    ctx.lineWidth = 1;
-    this._roundRect(ctx, 20, 18, hudW, 38, 8);
+    ctx.strokeStyle = game.level.completed ? p.uiAccent : p.uiBorder;
+    ctx.lineWidth = 1.2;
+    this._roundRect(ctx, cardX, cardY, cardW, cardH, 10);
     ctx.fill();
     ctx.stroke();
 
+    // Level pill
+    ctx.fillStyle = p.uiAccent;
+    this._roundRect(ctx, cardX + 12, cardY + 11, 66, 20, 5);
+    ctx.fill();
+
+    ctx.font = '700 11px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#091524';
+    ctx.fillText(`LEVEL ${game.level.number}`, cardX + 45, cardY + 25);
+
+    // Active screw-pump status badge (if a screw is selected) or assembly status
+    const activeScrew =
+      game.selectedObject?.type === OBJECT_TYPES.ARCHIMEDES_SCREW
+        ? game.selectedObject
+        : game.objects.find((o) => o.type === OBJECT_TYPES.ARCHIMEDES_SCREW);
+
+    if (activeScrew) {
+      const v = activeScrew.angularVelocity;
+      const dirLabel =
+        Math.abs(v) > 0.25 ? (v >= 0 ? 'FWD ↻' : 'REV ↺') : 'IDLE';
+      ctx.font = '600 11px system-ui, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillStyle = Math.abs(v) > 0.25 ? p.prismCore : p.uiMuted;
+      ctx.fillText(`${activeScrew.label} [${dirLabel}]`, cardX + cardW - 14, cardY + 25);
+    }
+
+    // Objective line
+    ctx.font = '600 13px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = game.level.completed ? p.uiAccentHover : p.uiText;
+    const objText = game.level.completed
+      ? 'Objective Complete! Upper cisterns full.'
+      : `Objective: ${game.level.objectiveText} (${stats.percent}%)`;
+    ctx.fillText(objText, cardX + 14, cardY + 52);
+    ctx.restore();
+
+    // 2. Bottom-center Clean Screw-Pump Controls Bar
+    ctx.save();
+    const hintText =
+      'Rotate Screw-Pumps: Drag Pump  •  Scroll Wheel  •  A / D or ← / →  •  R: Reverse  •  ESC: Menu';
+    ctx.font = '12px system-ui, sans-serif';
+    const barW = Math.min(this.width - 40, ctx.measureText(hintText).width + 36);
+    const barH = 30;
+    const barX = (this.width - barW) / 2;
+    const barY = this.height - barH - 14;
+
+    ctx.fillStyle = 'rgba(8, 19, 34, 0.82)';
+    ctx.strokeStyle = p.uiBorder;
+    ctx.lineWidth = 1;
+    this._roundRect(ctx, barX, barY, barW, barH, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
     ctx.fillStyle = p.uiText;
-    ctx.fillText(text, 34, 42);
+    ctx.fillText(hintText, this.width / 2, barY + 19);
     ctx.restore();
   }
 
