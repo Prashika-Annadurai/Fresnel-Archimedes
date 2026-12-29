@@ -17,12 +17,12 @@ export const OBJECT_TYPES = {
  * Creates the initial set of interactive objects positioned on the environment's platforms.
  * Every object's (x, y) represents its bottom-center resting point on a platform surface.
  */
-export function createInitialObjects(platforms) {
+export function createInitialObjects(platforms, layoutVariant = 'standard') {
   const byId = new Map(platforms.map((p) => [p.id, p]));
 
   const yOf = (platformId, fallbackY) => byId.get(platformId)?.y ?? fallbackY;
 
-  return [
+  const objects = [
     // Water Parcels
     {
       id: 'parcel-cistern',
@@ -198,4 +198,76 @@ export function createInitialObjects(platforms) {
       phase: 1.2,
     },
   ];
+
+  if (layoutVariant === 'extended') {
+    objects.push(
+      {
+        id: 'parcel-reef',
+        type: OBJECT_TYPES.WATER_PARCEL,
+        label: 'Water Parcel (Reef)',
+        platformId: 'beacon-outcrop',
+        screwId: 'screw-reef',
+        homeScrewId: 'screw-reef',
+        targetCisternId: 'cistern-west',
+        x: 734,
+        y: yOf('beacon-outcrop', 428),
+        homeX: 734,
+        homeY: yOf('beacon-outcrop', 428),
+        width: 28,
+        height: 28,
+        mass: 2.5,
+        volume: 120,
+        transportState: 'resting',
+        liftProgress: 0,
+        transferProgress: 0,
+        deliveryProgress: 0,
+        active: true,
+        hovered: false,
+        selected: false,
+        phase: 2.8,
+      },
+      {
+        id: 'screw-mid',
+        type: OBJECT_TYPES.ARCHIMEDES_SCREW,
+        label: 'Archimedes Screw-Pump (Cliff Ledge)',
+        platformId: 'mid-cliff-ledge',
+        x: 626,
+        y: yOf('mid-cliff-ledge', 406),
+        width: 46,
+        height: 38,
+        mass: 4.0,
+        rotation: 0,
+        angularVelocity: 0,
+        direction: 1,
+        flowOffset: 0,
+        pumpRate: 2.0,
+        active: false,
+        hovered: false,
+        selected: false,
+        phase: 0.6,
+      },
+      {
+        id: 'screw-reef',
+        type: OBJECT_TYPES.ARCHIMEDES_SCREW,
+        label: 'Archimedes Screw-Pump (Reef Sluice)',
+        platformId: 'beacon-outcrop',
+        x: 778,
+        y: yOf('beacon-outcrop', 428),
+        width: 46,
+        height: 38,
+        mass: 4.0,
+        rotation: 0,
+        angularVelocity: 0,
+        direction: 1,
+        flowOffset: 0,
+        pumpRate: 2.0,
+        active: false,
+        hovered: false,
+        selected: false,
+        phase: 1.9,
+      }
+    );
+  }
+
+  return objects;
 }

@@ -438,6 +438,39 @@ export class Renderer {
       }
     }
 
+    // Coastal rock pillar under extended Mid-Cliff Pump Ledge
+    const midLedge = game.environment.platforms.find((pl) => pl.id === 'mid-cliff-ledge');
+    if (midLedge) {
+      ctx.fillStyle = p.cliffDark;
+      ctx.beginPath();
+      ctx.moveTo(midLedge.x + 8, midLedge.y + 8);
+      ctx.lineTo(midLedge.x + midLedge.width - 8, midLedge.y + 8);
+      ctx.lineTo(midLedge.x + midLedge.width + 6, 524);
+      ctx.lineTo(midLedge.x - 10, 524);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = p.cliffMid;
+      ctx.beginPath();
+      ctx.moveTo(midLedge.x + 16, midLedge.y + 10);
+      ctx.lineTo(midLedge.x + midLedge.width - 20, midLedge.y + 10);
+      ctx.lineTo(midLedge.x + midLedge.width - 10, 514);
+      ctx.lineTo(midLedge.x + 10, 518);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Timber pilings under extended Reef Sluice Platform
+    const outcrop = game.environment.platforms.find((pl) => pl.id === 'beacon-outcrop');
+    if (outcrop) {
+      for (const px of [outcrop.x + 16, outcrop.x + outcrop.width - 16]) {
+        ctx.fillStyle = p.timberDark;
+        ctx.fillRect(px - 4, outcrop.y + 6, 8, 86);
+        ctx.fillStyle = p.timber;
+        ctx.fillRect(px - 3, outcrop.y + 6, 3, 86);
+      }
+    }
+
     for (const plat of game.environment.platforms) {
       if (plat.kind === 'timber') {
         ctx.fillStyle = p.timber;
@@ -718,62 +751,66 @@ export class Renderer {
   _drawArchimedesAssembly(game) {
     const ctx = this.ctx;
     const p = this.palette;
-    const lowerScrew = game.objects.find((o) => o.id === game.archimedesAssembly.lowerScrewId);
-    const upperScrew = game.objects.find((o) => o.id === game.archimedesAssembly.upperScrewId);
-    if (!lowerScrew || !upperScrew) return;
-
-    const { p0, p1, p2 } = game.getAssemblyConduitPoints(lowerScrew, upperScrew);
+    const screwsById = new Map(
+      game.objects
+        .filter((o) => o.type === OBJECT_TYPES.ARCHIMEDES_SCREW)
+        .map((s) => [s.id, s])
+    );
     const flash = game.archimedesAssembly.transferFlash;
-    const isFlowing =
-      game.archimedesAssembly.activeTransfer ||
-      Math.abs(lowerScrew.angularVelocity) > 0.25 ||
-      Math.abs(upperScrew.angularVelocity) > 0.25;
 
-    ctx.save();
-    // Outer bronze-iron conduit casing
-    ctx.strokeStyle = p.pipeMetal;
-    ctx.lineWidth = 8;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(p0.x, p0.y);
-    ctx.quadraticCurveTo(p1.x, p1.y, p2.x, p2.y);
-    ctx.stroke();
+    for (const link of game.archimedesAssembly.links) {
+      const fromScrew = screwsById.get(link.from);
+      const toScrew = screwsById.get(link.to);
+      if (!fromScrew || !toScrew) continue;
 
-    // Inner glass sight-channel
-    ctx.strokeStyle = flash > 0 ? 'rgba(124, 224, 255, 0.72)' : 'rgba(15, 36, 56, 0.85)';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(p0.x, p0.y);
-    ctx.quadraticCurveTo(p1.x, p1.y, p2.x, p2.y);
-    ctx.stroke();
+      const { p0, p1, p2 } = game.getAssemblyConduitPoints(fromScrew, toScrew);
+      const isFlowing =
+        game.archimedesAssembly.activeTransfer ||
+        Math.abs(fromScrew.angularVelocity) > 0.25 ||
+        Math.abs(toScrew.angularVelocity) > 0.25;
 
-    // Animated water flow pulses along the connected conduit
-    if (isFlowing) {
-      ctx.strokeStyle =
-        game.archimedesAssembly.activeTransfer || flash > 0
-          ? p.parcelWaterLight
-          : 'rgba(56, 152, 201, 0.78)';
-      ctx.lineWidth = game.archimedesAssembly.activeTransfer ? 3.2 : 2.2;
-      ctx.setLineDash([8, 10]);
-      ctx.lineDashOffset = game.archimedesAssembly.conduitFlow;
+      ctx.save();
+      ctx.strokeStyle = p.pipeMetal;
+      ctx.lineWidth = 8;
+      ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(p0.x, p0.y);
       ctx.quadraticCurveTo(p1.x, p1.y, p2.x, p2.y);
       ctx.stroke();
-      ctx.setLineDash([]);
-    }
 
-    // Brass junction collars at both screw nodes
-    for (const pt of [p0, p2]) {
-      ctx.fillStyle = flash > 0 ? p.uiAccent : p.brass;
+      ctx.strokeStyle = flash > 0 ? 'rgba(124, 224, 255, 0.72)' : 'rgba(15, 36, 56, 0.85)';
+      ctx.lineWidth = 4;
       ctx.beginPath();
-      ctx.arc(pt.x, pt.y, 5.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = p.brassDark;
-      ctx.lineWidth = 1.5;
+      ctx.moveTo(p0.x, p0.y);
+      ctx.quadraticCurveTo(p1.x, p1.y, p2.x, p2.y);
       ctx.stroke();
+
+      if (isFlowing) {
+        ctx.strokeStyle =
+          game.archimedesAssembly.activeTransfer || flash > 0
+            ? p.parcelWaterLight
+            : 'rgba(56, 152, 201, 0.78)';
+        ctx.lineWidth = game.archimedesAssembly.activeTransfer ? 3.2 : 2.2;
+        ctx.setLineDash([8, 10]);
+        ctx.lineDashOffset = game.archimedesAssembly.conduitFlow;
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.quadraticCurveTo(p1.x, p1.y, p2.x, p2.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      for (const pt of [p0, p2]) {
+        ctx.fillStyle = flash > 0 ? p.uiAccent : p.brass;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = p.brassDark;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+      ctx.restore();
     }
-    ctx.restore();
   }
 
   _drawWaterTransportPaths(game) {
@@ -1635,12 +1672,13 @@ export class Renderer {
       ctx.fillRect(barX + barW * frac, barY + 1, 1, barH - 2);
     }
 
-    // Delivered water counter footer
+    // Delivered water counter & active draw rate footer
     ctx.font = '11px system-ui, sans-serif';
     ctx.textAlign = 'left';
     ctx.fillStyle = p.uiMuted;
+    const drainNote = game.level.drainRate > 0 ? `  •  Draw: -${game.level.drainRate} L/s` : '';
     ctx.fillText(
-      `Delivered: +${stats.deliveredVolume} L (${stats.deliveredCount} parcels)`,
+      `Delivered: +${stats.deliveredVolume} L (${stats.deliveredCount})${drainNote}`,
       panelX + 14,
       panelY + 56
     );

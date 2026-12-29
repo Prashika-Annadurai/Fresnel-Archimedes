@@ -15,6 +15,8 @@ export const LEVEL_CONFIGS = [
   {
     number: 1,
     title: 'First Watch',
+    layoutVariant: 'standard',
+    drainRate: 0,
     intro: 'Begin the evening watch. Rotate the Archimedes screw-pumps to lift coastal water into the upper cisterns.',
     objectiveText: 'Fill upper cisterns to 400 L',
     targetVolume: 400,
@@ -24,7 +26,9 @@ export const LEVEL_CONFIGS = [
   {
     number: 2,
     title: 'Rising Tide',
-    intro: 'The tide is rising. Couple the lower jetty pump with the upper screw node to transfer water uphill.',
+    layoutVariant: 'extended',
+    drainRate: 2.5,
+    intro: 'New reef & cliff-ledge pump nodes are online! Chain water across all 4 screw nodes while the beacon boiler draws 2.5 L/s.',
     objectiveText: 'Fill upper cisterns to 550 L',
     targetVolume: 550,
     initialWestVolume: 100,
@@ -33,7 +37,9 @@ export const LEVEL_CONFIGS = [
   {
     number: 3,
     title: 'Fresnel Surge',
-    intro: 'Night fog thickens along the headland. Keep both screw nodes turning to sustain cistern pressure.',
+    layoutVariant: 'extended',
+    drainRate: 4.0,
+    intro: 'Night fog thickens along the headland. Keep the 4-node Archimedes chain turning against a 4 L/s draw.',
     objectiveText: 'Fill upper cisterns to 700 L',
     targetVolume: 700,
     initialWestVolume: 80,
@@ -42,7 +48,9 @@ export const LEVEL_CONFIGS = [
   {
     number: 4,
     title: 'Gale Watch',
-    intro: 'Strong coastal gusts sweep the pier. Maintain steady assembly transfers to reach high reservoir capacity.',
+    layoutVariant: 'extended',
+    drainRate: 5.5,
+    intro: 'Strong coastal gusts sweep the pier. Maintain steady multi-node transfers to overcome the 5.5 L/s draw.',
     objectiveText: 'Fill upper cisterns to 800 L',
     targetVolume: 800,
     initialWestVolume: 60,
@@ -51,7 +59,9 @@ export const LEVEL_CONFIGS = [
   {
     number: 5,
     title: 'Grand Reservoir',
-    intro: 'Final watch of the night! Fill both upper cisterns to maximum capacity to power the grand Fresnel beacon.',
+    layoutVariant: 'extended',
+    drainRate: 7.0,
+    intro: 'Final watch! Power all 4 screw-pump nodes to fill the upper cisterns to 900 L against peak beacon demand.',
     objectiveText: 'Fill upper cisterns to 900 L',
     targetVolume: 900,
     initialWestVolume: 50,
@@ -267,6 +277,8 @@ export class Game {
     this.level = {
       number: 1,
       title: LEVEL_CONFIGS[0].title,
+      layoutVariant: LEVEL_CONFIGS[0].layoutVariant,
+      drainRate: LEVEL_CONFIGS[0].drainRate,
       intro: LEVEL_CONFIGS[0].intro,
       objectiveText: LEVEL_CONFIGS[0].objectiveText,
       targetVolume: LEVEL_CONFIGS[0].targetVolume,
@@ -284,6 +296,7 @@ export class Game {
     this.archimedesAssembly = {
       lowerScrewId: 'screw-jetty',
       upperScrewId: 'screw-cistern',
+      links: [{ from: 'screw-jetty', to: 'screw-cistern' }],
       transferCount: 0,
       transferFlash: 0,
       conduitFlow: 0,
@@ -577,11 +590,24 @@ export class Game {
     this.level = {
       number: cfg.number,
       title: cfg.title,
+      layoutVariant: cfg.layoutVariant,
+      drainRate: cfg.drainRate,
       intro: cfg.intro,
       objectiveText: cfg.objectiveText,
       targetVolume: cfg.targetVolume,
       completed: false,
     };
+
+    this.environment.platforms = this._buildPlatforms(cfg.layoutVariant);
+
+    this.archimedesAssembly.links =
+      cfg.layoutVariant === 'extended'
+        ? [
+            { from: 'screw-reef', to: 'screw-mid' },
+            { from: 'screw-mid', to: 'screw-jetty' },
+            { from: 'screw-jetty', to: 'screw-cistern' },
+          ]
+        : [{ from: 'screw-jetty', to: 'screw-cistern' }];
 
     const west = this.environment.cisterns.find((c) => c.id === 'cistern-west');
     const east = this.environment.cisterns.find((c) => c.id === 'cistern-east');
@@ -604,10 +630,85 @@ export class Game {
     this.archimedesAssembly.transferCount = 0;
     this.archimedesAssembly.transferFlash = 0;
     this.archimedesAssembly.activeTransfer = false;
-    this.objects = createInitialObjects(this.environment.platforms);
+    this.objects = createInitialObjects(this.environment.platforms, cfg.layoutVariant);
     this.selectedObject = null;
     this.selectedSlot = null;
     this.draggedScrew = null;
+  }
+
+  _buildPlatforms(layoutVariant) {
+    const base = [
+      {
+        id: 'cistern-catwalk',
+        label: 'Upper Cistern Catwalk',
+        x: 24,
+        y: 310,
+        width: 116,
+        height: 10,
+        kind: 'timber',
+      },
+      {
+        id: 'lighthouse-terrace',
+        label: 'Headland Stone Terrace',
+        x: 138,
+        y: 392,
+        width: 230,
+        height: 12,
+        kind: 'stone',
+      },
+      {
+        id: 'lodge-watch-deck',
+        label: 'Lodge Watch Deck',
+        x: 262,
+        y: 334,
+        width: 82,
+        height: 8,
+        kind: 'timber',
+      },
+      {
+        id: 'coastal-jetty',
+        label: 'Coastal Timber Jetty',
+        x: 360,
+        y: 444,
+        width: 170,
+        height: 12,
+        kind: 'timber',
+      },
+      {
+        id: 'reef-shoal-pad',
+        label: 'East Sea-Stack Platform',
+        x: 828,
+        y: 434,
+        width: 88,
+        height: 12,
+        kind: 'stone',
+      },
+    ];
+
+    if (layoutVariant === 'extended') {
+      base.push(
+        {
+          id: 'mid-cliff-ledge',
+          label: 'Mid-Cliff Pump Ledge',
+          x: 560,
+          y: 406,
+          width: 118,
+          height: 10,
+          kind: 'stone',
+        },
+        {
+          id: 'beacon-outcrop',
+          label: 'Reef Sluice Platform',
+          x: 716,
+          y: 428,
+          width: 96,
+          height: 10,
+          kind: 'timber',
+        }
+      );
+    }
+
+    return base;
   }
 
   _updatePlaying(dt, input) {
@@ -806,8 +907,7 @@ export class Game {
       this.environment.cisterns.map((c) => [c.id, c])
     );
 
-    const lowerScrew = screwsById.get(this.archimedesAssembly.lowerScrewId);
-    const upperScrew = screwsById.get(this.archimedesAssembly.upperScrewId);
+    const links = this.archimedesAssembly.links;
 
     if (this.archimedesAssembly.transferFlash > 0) {
       this.archimedesAssembly.transferFlash = Math.max(
@@ -816,12 +916,27 @@ export class Game {
       );
     }
 
-    // Gentle rotational coupling between the two assembly nodes
-    if (lowerScrew && upperScrew) {
-      const avgVel = (lowerScrew.angularVelocity + upperScrew.angularVelocity) * 0.5;
-      this.archimedesAssembly.conduitFlow += avgVel * dt * 14;
-      if (Math.abs(lowerScrew.angularVelocity) > 0.5 && !upperScrew.active && this.draggedScrew?.id !== upperScrew.id) {
-        upperScrew.angularVelocity += (lowerScrew.angularVelocity * 0.55 - upperScrew.angularVelocity) * Math.min(1, 2.5 * dt);
+    // Gentle rotational coupling & conduit flow across all connected assembly links
+    let flowSum = 0;
+    for (const link of links) {
+      const fromScrew = screwsById.get(link.from);
+      const toScrew = screwsById.get(link.to);
+      if (!fromScrew || !toScrew) continue;
+      flowSum += (fromScrew.angularVelocity + toScrew.angularVelocity) * 0.5;
+      if (Math.abs(fromScrew.angularVelocity) > 0.5 && !toScrew.active && this.draggedScrew?.id !== toScrew.id) {
+        toScrew.angularVelocity += (fromScrew.angularVelocity * 0.5 - toScrew.angularVelocity) * Math.min(1, 2.2 * dt);
+      }
+    }
+    this.archimedesAssembly.conduitFlow += (flowSum / Math.max(1, links.length)) * dt * 14;
+
+    // Beacon boiler water draw challenge on extended levels during active play
+    if (this.state === GAME_STATES.PLAYING && this.level.drainRate > 0) {
+      let remainingDrain = this.level.drainRate * dt;
+      for (const c of this.environment.cisterns) {
+        if (remainingDrain <= 0) break;
+        const take = Math.min(c.currentVolume, remainingDrain);
+        c.currentVolume -= take;
+        remainingDrain -= take;
       }
     }
 
@@ -873,10 +988,11 @@ export class Game {
         obj.liftProgress += vel * 0.09 * dt;
 
         if (obj.liftProgress <= 0) {
-          // If upper screw reverses on a transferred parcel, send it back down the assembly conduit
-          if (obj.id === 'parcel-jetty' && screw.id === upperScrew?.id && lowerScrew && vel < -0.25) {
+          const prevLink = links.find((l) => l.to === screw.id);
+          if (prevLink && obj.id !== 'parcel-cistern' && vel < -0.25) {
             obj.liftProgress = 0;
             obj.transferProgress = 1;
+            obj.transferLink = prevLink;
             obj.transportState = 'transferring';
           } else {
             obj.liftProgress = 0;
@@ -884,9 +1000,10 @@ export class Game {
           }
         } else if (obj.liftProgress >= 1) {
           obj.liftProgress = 1;
-          if (screw.id === lowerScrew?.id && upperScrew) {
-            // Transfer from Lower Screw Node to Upper Screw Node via Assembly Conduit
+          const nextLink = links.find((l) => l.from === screw.id);
+          if (nextLink) {
             obj.transferProgress = 0;
+            obj.transferLink = nextLink;
             obj.transportState = 'transferring';
             this._spawnWaterSplash(outletX, outletY - 8, 6, false);
           } else {
@@ -900,12 +1017,15 @@ export class Game {
           obj.y = intakeY + (outletY - intakeY) * t;
         }
       } else if (obj.transportState === 'transferring') {
-        if (!lowerScrew || !upperScrew) continue;
+        const link = obj.transferLink ?? links[0];
+        const fromScrew = link ? screwsById.get(link.from) : null;
+        const toScrew = link ? screwsById.get(link.to) : null;
+        if (!fromScrew || !toScrew) continue;
         anyTransferring = true;
 
-        const { p0, p1, p2 } = this.getAssemblyConduitPoints(lowerScrew, upperScrew);
-        const netVel = lowerScrew.angularVelocity * 0.6 + upperScrew.angularVelocity * 0.4;
-        const step = (netVel >= 0 ? Math.max(1.6, netVel) : Math.min(-1.6, netVel)) * 0.11 * dt;
+        const { p0, p1, p2 } = this.getAssemblyConduitPoints(fromScrew, toScrew);
+        const netVel = fromScrew.angularVelocity * 0.6 + toScrew.angularVelocity * 0.4;
+        const step = (netVel >= 0 ? Math.max(1.6, netVel) : Math.min(-1.6, netVel)) * 0.12 * dt;
         obj.transferProgress = Math.max(0, Math.min(1, obj.transferProgress + step));
 
         const pos = this._evalQuadraticBezier(p0, p1, p2, obj.transferProgress);
@@ -913,17 +1033,17 @@ export class Game {
         obj.y = pos.y + 6;
 
         if (obj.transferProgress >= 1) {
-          // Arrived at Upper Screw Node!
-          obj.screwId = upperScrew.id;
+          obj.screwId = toScrew.id;
           obj.liftProgress = 0.02;
+          obj.transferLink = null;
           obj.transportState = 'lifting';
           this.archimedesAssembly.transferCount += 1;
           this.archimedesAssembly.transferFlash = 1.0;
           this._spawnWaterSplash(p2.x, p2.y, 10, true, 'TRANSFER!');
         } else if (obj.transferProgress <= 0 && step < 0) {
-          // Returned to Lower Screw Node
-          obj.screwId = lowerScrew.id;
+          obj.screwId = fromScrew.id;
           obj.liftProgress = 0.95;
+          obj.transferLink = null;
           obj.transportState = 'lifting';
           this._spawnWaterSplash(p0.x, p0.y, 6, true, 'RETURNED');
         }
@@ -944,13 +1064,15 @@ export class Game {
           const label = added > 0 ? `+${added}L` : 'FULL';
           this._spawnWaterSplash(endX, cistern.y + 2, 12, true, label);
 
-          // Reset parcel back to its home intake
-          if (obj.id === 'parcel-jetty' && lowerScrew) {
-            obj.screwId = lowerScrew.id;
+          if (obj.id === 'parcel-reef') {
+            obj.screwId = 'screw-reef';
+          } else if (obj.id === 'parcel-jetty') {
+            obj.screwId = 'screw-jetty';
           }
           obj.transportState = 'resting';
           obj.liftProgress = 0;
           obj.transferProgress = 0;
+          obj.transferLink = null;
           obj.deliveryProgress = 0;
           obj.x = obj.homeX;
           obj.y = obj.homeY;
