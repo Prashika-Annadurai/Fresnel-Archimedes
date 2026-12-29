@@ -217,7 +217,7 @@ export function createInitialObjects(platforms, layoutVariant = 'standard') {
     },
   ];
 
-  if (layoutVariant === 'extended' || layoutVariant === 'level3' || layoutVariant === 'level4') {
+  if (layoutVariant === 'extended' || layoutVariant === 'level3' || layoutVariant === 'level4' || layoutVariant === 'level5') {
     objects.push(
       {
         id: 'parcel-reef',
@@ -287,7 +287,7 @@ export function createInitialObjects(platforms, layoutVariant = 'standard') {
     );
   }
 
-  if (layoutVariant === 'level3' || layoutVariant === 'level4') {
+  if (layoutVariant === 'level3' || layoutVariant === 'level4' || layoutVariant === 'level5') {
     objects.push({
       id: 'screw-aqueduct',
       type: OBJECT_TYPES.ARCHIMEDES_SCREW,
@@ -299,18 +299,18 @@ export function createInitialObjects(platforms, layoutVariant = 'standard') {
       height: 38,
       mass: 4.0,
       rotation: 0,
-      angularVelocity: layoutVariant === 'level4' ? 0 : 2.4,
+      angularVelocity: layoutVariant === 'level4' || layoutVariant === 'level5' ? 0 : 2.4,
       direction: 1,
       flowOffset: 0,
       pumpRate: 2.4,
-      active: layoutVariant !== 'level4',
+      active: layoutVariant === 'level3',
       hovered: false,
       selected: false,
       phase: 1.1,
     });
   }
 
-  if (layoutVariant === 'level4') {
+  if (layoutVariant === 'level4' || layoutVariant === 'level5') {
     objects.push(
       {
         id: 'parcel-shoal',

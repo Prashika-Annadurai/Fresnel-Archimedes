@@ -64,14 +64,14 @@ export const LEVEL_CONFIGS = [
   {
     number: 5,
     title: 'Grand Reservoir',
-    layoutVariant: 'level4',
+    layoutVariant: 'level5',
     drainRate: 6.5,
-    timeLimit: 120,
-    intro: 'Final watch! Master all 6 interconnected screw-pump nodes to fill the upper cisterns to 900 L against peak demand.',
-    objectiveText: 'Fill upper cisterns to 900 L in 120s',
+    timeLimit: 115,
+    intro: 'Final watch! Combine all 6 screw nodes against dense sea-fog, fierce gusts, and storm sluice gates (click or shine beam to open).',
+    objectiveText: 'Fill upper cisterns to 900 L in 115s',
     targetVolume: 900,
-    initialWestVolume: 60,
-    initialEastVolume: 60,
+    initialWestVolume: 40,
+    initialEastVolume: 40,
   },
 ];
 
@@ -243,6 +243,7 @@ export class Game {
     };
 
     this.fogBands = this._createFogBands(3);
+    this.transferObstacles = [];
 
     this.unlockedLevel = this._loadUnlockedLevel();
     this.selectedStartLevel = 1;
@@ -622,7 +623,52 @@ export class Game {
 
     this.environment.platforms = this._buildPlatforms(cfg.layoutVariant);
 
-    if (cfg.layoutVariant === 'level4') {
+    if (cfg.layoutVariant === 'level5') {
+      this.archimedesAssembly.links = [
+        { from: 'screw-reef', to: 'screw-mid' },
+        { from: 'screw-mid', to: 'screw-jetty' },
+        { from: 'screw-jetty', to: 'screw-cistern' },
+        { from: 'screw-shoal', to: 'screw-aqueduct' },
+        { from: 'screw-aqueduct', to: 'screw-cistern' },
+      ];
+      this.archimedesAssembly.gearCouplings = [
+        { a: 'screw-reef', b: 'screw-jetty', ratio: 0.6, kind: 'assist' },
+        { a: 'screw-mid', b: 'screw-aqueduct', ratio: -0.75, kind: 'inverse' },
+        { a: 'screw-shoal', b: 'screw-cistern', ratio: -0.55, kind: 'inverse' },
+      ];
+      this.wind.maxStrength = 68;
+      this.wind.gustDuration = 3.8;
+      this.wind.cooldown = 4.2;
+      this.fogBands = this._createFogBands(4);
+      this.transferObstacles = [
+        {
+          id: 'sluice-aqueduct',
+          label: 'Upper Sluice Gate',
+          linkFrom: 'screw-aqueduct',
+          linkTo: 'screw-cistern',
+          x: 290,
+          y: 266,
+          radius: 16,
+          open: false,
+          openTimer: 0,
+          recloseDuration: 11,
+          hovered: false,
+        },
+        {
+          id: 'sluice-reef',
+          label: 'Reef Sluice Gate',
+          linkFrom: 'screw-reef',
+          linkTo: 'screw-mid',
+          x: 702,
+          y: 368,
+          radius: 16,
+          open: true,
+          openTimer: 6,
+          recloseDuration: 11,
+          hovered: false,
+        },
+      ];
+    } else if (cfg.layoutVariant === 'level4') {
       this.archimedesAssembly.links = [
         { from: 'screw-reef', to: 'screw-mid' },
         { from: 'screw-mid', to: 'screw-jetty' },
@@ -635,6 +681,10 @@ export class Game {
         { a: 'screw-mid', b: 'screw-aqueduct', ratio: -0.65, kind: 'inverse' },
       ];
       this.wind.maxStrength = 58;
+      this.wind.gustDuration = 3.4;
+      this.wind.cooldown = 5.5;
+      this.fogBands = this._createFogBands(3);
+      this.transferObstacles = [];
     } else if (cfg.layoutVariant === 'level3') {
       this.archimedesAssembly.links = [
         { from: 'screw-reef', to: 'screw-mid' },
@@ -645,6 +695,10 @@ export class Game {
       ];
       this.archimedesAssembly.gearCouplings = [];
       this.wind.maxStrength = 46;
+      this.wind.gustDuration = 3.4;
+      this.wind.cooldown = 5.5;
+      this.fogBands = this._createFogBands(3);
+      this.transferObstacles = [];
     } else if (cfg.layoutVariant === 'extended') {
       this.archimedesAssembly.links = [
         { from: 'screw-reef', to: 'screw-mid' },
@@ -653,10 +707,18 @@ export class Game {
       ];
       this.archimedesAssembly.gearCouplings = [];
       this.wind.maxStrength = 46;
+      this.wind.gustDuration = 3.4;
+      this.wind.cooldown = 5.5;
+      this.fogBands = this._createFogBands(3);
+      this.transferObstacles = [];
     } else {
       this.archimedesAssembly.links = [{ from: 'screw-jetty', to: 'screw-cistern' }];
       this.archimedesAssembly.gearCouplings = [];
       this.wind.maxStrength = 42;
+      this.wind.gustDuration = 3.4;
+      this.wind.cooldown = 5.5;
+      this.fogBands = this._createFogBands(3);
+      this.transferObstacles = [];
     }
 
     const west = this.environment.cisterns.find((c) => c.id === 'cistern-west');
@@ -690,6 +752,7 @@ export class Game {
     };
 
     this.fogBands = this._createFogBands(3);
+    this.transferObstacles = [];
     this.archimedesAssembly.transferCount = 0;
     this.archimedesAssembly.transferFlash = 0;
     this.archimedesAssembly.activeTransfer = false;
@@ -758,7 +821,7 @@ export class Game {
       },
     ];
 
-    if (layoutVariant === 'extended' || layoutVariant === 'level3' || layoutVariant === 'level4') {
+    if (layoutVariant === 'extended' || layoutVariant === 'level3' || layoutVariant === 'level4' || layoutVariant === 'level5') {
       base.push(
         {
           id: 'mid-cliff-ledge',
@@ -785,7 +848,7 @@ export class Game {
       );
     }
 
-    if (layoutVariant === 'level3' || layoutVariant === 'level4') {
+    if (layoutVariant === 'level3' || layoutVariant === 'level4' || layoutVariant === 'level5') {
       base.push({
         id: 'upper-aqueduct-deck',
         label: 'Upper Aqueduct Deck',
@@ -872,6 +935,7 @@ export class Game {
     }
 
     this._updateScrewPumpControls(dt, input, hoveredObject);
+    this._updateTransferObstacles(dt, input);
 
     // Aim Fresnel beam via keyboard or mouse
     const aimSpeed = 1.1;
@@ -1161,7 +1225,17 @@ export class Game {
 
         const { p0, p1, p2 } = this.getAssemblyConduitPoints(fromScrew, toScrew);
         const netVel = fromScrew.angularVelocity * 0.6 + toScrew.angularVelocity * 0.4;
-        const step = (netVel >= 0 ? Math.max(1.6, netVel) : Math.min(-1.6, netVel)) * 0.12 * fogFactor * dt;
+        let step = (netVel >= 0 ? Math.max(1.6, netVel) : Math.min(-1.6, netVel)) * 0.12 * fogFactor * dt;
+
+        // Check if a closed storm sluice obstacle blocks this conduit link
+        const blockingObstacle = this.transferObstacles.find(
+          (obs) => obs.linkFrom === fromScrew.id && obs.linkTo === toScrew.id && !obs.open
+        );
+        if (blockingObstacle && step > 0 && obj.transferProgress >= 0.46) {
+          obj.transferProgress = 0.46;
+          step = 0;
+        }
+
         obj.transferProgress = Math.max(0, Math.min(1, obj.transferProgress + step));
 
         const pos = this._evalQuadraticBezier(p0, p1, p2, obj.transferProgress);
@@ -1337,7 +1411,7 @@ export class Game {
         width: 260,
         height: 58,
         speed: 18,
-        refractionSlow: 0.52,
+        refractionSlow: 0.48,
         phase: 0.3,
       },
       {
@@ -1346,7 +1420,7 @@ export class Game {
         width: 300,
         height: 66,
         speed: -14,
-        refractionSlow: 0.46,
+        refractionSlow: 0.42,
         phase: 1.9,
       },
       {
@@ -1355,8 +1429,17 @@ export class Game {
         width: 280,
         height: 62,
         speed: 22,
-        refractionSlow: 0.48,
+        refractionSlow: 0.44,
         phase: 3.1,
+      },
+      {
+        x: 640,
+        y: 268,
+        width: 270,
+        height: 60,
+        speed: -19,
+        refractionSlow: 0.38,
+        phase: 4.5,
       },
     ].slice(0, count);
   }
@@ -1683,6 +1766,41 @@ export class Game {
           if (!b.active && b.type === OBJECT_TYPES.LIGHTWEIGHT_TOKEN) {
             b.x += dir * push;
           }
+        }
+      }
+    }
+  }
+
+  _updateTransferObstacles(dt, input) {
+    if (this.transferObstacles.length === 0) return;
+
+    const mouse = input.getMousePos();
+    const { lanternX, lanternY, beamAngle, beamSpread } = this.lighthouse;
+
+    for (const obs of this.transferObstacles) {
+      const distMouse = Math.hypot(mouse.x - obs.x, mouse.y - obs.y);
+      obs.hovered = distMouse <= obs.radius + 6;
+
+      if (obs.hovered && input.wasMouseClicked()) {
+        obs.open = !obs.open;
+        obs.openTimer = obs.open ? obs.recloseDuration : 0;
+      }
+
+      // Lighthouse Fresnel beam shining on a closed storm sluice opens it
+      const angleToObs = Math.atan2(obs.y - lanternY, obs.x - lanternX);
+      const diff = Math.abs(angleToObs - beamAngle);
+      if (diff <= beamSpread * 0.55) {
+        if (!obs.open) {
+          obs.open = true;
+          this._spawnWaterSplash(obs.x, obs.y, 6, true, 'SLUICE OPEN!');
+        }
+        obs.openTimer = obs.recloseDuration;
+      }
+
+      if (obs.open) {
+        obs.openTimer -= dt;
+        if (obs.openTimer <= 0) {
+          obs.open = false;
         }
       }
     }

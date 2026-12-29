@@ -31,6 +31,7 @@ export class Renderer {
     this._drawShorelineFoam(game);
     this._drawPlacementSlots(game);
     this._drawArchimedesAssembly(game);
+    this._drawTransferObstacles(game);
     this._drawWaterTransportPaths(game);
     this._drawGameObjects(game);
     this._drawWaterEffects(game);
@@ -895,6 +896,75 @@ export class Renderer {
       ctx.textAlign = 'center';
       ctx.fillStyle = isInverse ? '#ff9166' : p.uiAccent;
       ctx.fillText(isInverse ? '⇄' : '+', mx, my + 3.5);
+      ctx.restore();
+    }
+  }
+
+  _drawTransferObstacles(game) {
+    if (!game.transferObstacles || game.transferObstacles.length === 0) return;
+    const ctx = this.ctx;
+    const p = this.palette;
+
+    for (const obs of game.transferObstacles) {
+      ctx.save();
+      const pulse = 0.7 + 0.3 * Math.sin(game.time * 4);
+
+      // Valve housing
+      ctx.fillStyle = p.uiPanel;
+      ctx.strokeStyle = obs.open ? p.prismCore : '#ff7b6b';
+      ctx.lineWidth = obs.hovered ? 2.6 : 1.8;
+      ctx.beginPath();
+      ctx.arc(obs.x, obs.y, obs.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      if (obs.open) {
+        // Open countdown ring
+        const frac = Math.max(0, obs.openTimer / obs.recloseDuration);
+        ctx.strokeStyle = p.parcelWaterLight;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(obs.x, obs.y, obs.radius - 4, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+        ctx.stroke();
+
+        ctx.fillStyle = p.prismCore;
+        ctx.beginPath();
+        ctx.arc(obs.x, obs.y, 4, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // Closed storm sluice barrier X
+        ctx.strokeStyle = `rgba(255, 123, 107, ${pulse.toFixed(2)})`;
+        ctx.lineWidth = 2.6;
+        const d = obs.radius * 0.45;
+        ctx.beginPath();
+        ctx.moveTo(obs.x - d, obs.y - d);
+        ctx.lineTo(obs.x + d, obs.y + d);
+        ctx.moveTo(obs.x + d, obs.y - d);
+        ctx.lineTo(obs.x - d, obs.y + d);
+        ctx.stroke();
+      }
+
+      if (obs.hovered && game.state === GAME_STATES.PLAYING) {
+        const label = obs.open
+          ? `${obs.label} [OPEN]`
+          : `${obs.label} [BLOCKED • Click or Beam]`;
+        ctx.font = '600 11px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        const labelW = ctx.measureText(label).width + 16;
+        const lx = Math.max(8, Math.min(this.width - labelW - 8, obs.x - labelW / 2));
+        const ly = obs.y - obs.radius - 28;
+
+        ctx.fillStyle = p.uiPanel;
+        ctx.strokeStyle = obs.open ? p.prismCore : '#ff7b6b';
+        ctx.lineWidth = 1;
+        this._roundRect(ctx, lx, ly, labelW, 22, 5);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = p.uiText;
+        ctx.fillText(label, lx + labelW / 2, ly + 15);
+      }
+
       ctx.restore();
     }
   }
