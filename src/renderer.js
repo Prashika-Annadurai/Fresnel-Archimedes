@@ -37,12 +37,16 @@ export class Renderer {
 
     if (game.state === GAME_STATES.START) {
       this._drawStartScreen(game);
+    } else if (game.state === GAME_STATES.LEVEL_INTRO) {
+      this._drawLevelIntro(game);
     } else if (game.state === GAME_STATES.VICTORY) {
       this._drawVictoryScreen(game);
     } else {
       this._drawPlayingHud(game);
       this._drawCisternProgressPanel(game);
     }
+
+    this._drawTransitionOverlay(game);
   }
 
   _drawSky(game) {
@@ -1237,10 +1241,10 @@ export class Renderer {
     ctx.fillStyle = 'rgba(4, 10, 20, 0.38)';
     ctx.fillRect(0, 0, this.width, this.height);
 
-    const cardW = 480;
-    const cardH = 270;
+    const cardW = 490;
+    const cardH = 304;
     const cardX = (this.width - cardW) / 2;
-    const cardY = 155;
+    const cardY = 140;
 
     ctx.save();
     ctx.fillStyle = p.uiPanel;
@@ -1253,19 +1257,57 @@ export class Renderer {
     ctx.textAlign = 'center';
     ctx.fillStyle = p.uiAccent;
     ctx.font = '600 13px system-ui, sans-serif';
-    ctx.fillText('COASTAL LIGHTHOUSE WATCH', this.width / 2, cardY + 46);
+    ctx.fillText('COASTAL LIGHTHOUSE WATCH', this.width / 2, cardY + 42);
 
     ctx.fillStyle = p.uiText;
     ctx.font = '700 40px Georgia, "Times New Roman", serif';
-    ctx.fillText('FRESNEL BEACON', this.width / 2, cardY + 96);
+    ctx.fillText('FRESNEL BEACON', this.width / 2, cardY + 90);
 
     ctx.fillStyle = p.uiMuted;
-    ctx.font = '15px system-ui, sans-serif';
+    ctx.font = '14px system-ui, sans-serif';
     ctx.fillText(
-      'Sweep the coastal waters and guide vessels safely past the rocks.',
+      'Select an unlocked watch level and fill the upper cisterns.',
       this.width / 2,
-      cardY + 132
+      cardY + 124
     );
+
+    // 5-Level Selector Row
+    for (const lBtn of game.levelSelectButtons) {
+      const unlocked = lBtn.level <= game.unlockedLevel;
+      const selected = lBtn.level === game.selectedStartLevel;
+
+      ctx.fillStyle = !unlocked
+        ? 'rgba(18, 30, 46, 0.7)'
+        : selected
+          ? p.uiAccent
+          : lBtn.hovered
+            ? 'rgba(245, 185, 66, 0.28)'
+            : 'rgba(25, 48, 74, 0.85)';
+      ctx.strokeStyle = !unlocked
+        ? 'rgba(130, 165, 204, 0.2)'
+        : selected || lBtn.hovered
+          ? p.uiAccentHover
+          : p.uiBorder;
+      ctx.lineWidth = selected ? 2 : 1;
+      this._roundRect(ctx, lBtn.x, lBtn.y, lBtn.width, lBtn.height, 7);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = '700 13px system-ui, sans-serif';
+      ctx.fillStyle = !unlocked
+        ? 'rgba(166, 189, 214, 0.4)'
+        : selected
+          ? '#091524'
+          : p.uiText;
+      const label = unlocked ? `${lBtn.level}` : `L${lBtn.level}`;
+      ctx.fillText(label, lBtn.x + lBtn.width / 2, lBtn.y + (unlocked ? 23 : 19));
+
+      if (!unlocked) {
+        ctx.font = '9px system-ui, sans-serif';
+        ctx.fillStyle = 'rgba(166, 189, 214, 0.45)';
+        ctx.fillText('LOCK', lBtn.x + lBtn.width / 2, lBtn.y + 30);
+      }
+    }
 
     const btn = game.startButton;
     ctx.fillStyle = btn.hovered ? p.uiAccentHover : p.uiAccent;
@@ -1273,16 +1315,113 @@ export class Renderer {
     ctx.fill();
 
     ctx.fillStyle = '#091524';
-    ctx.font = '700 16px system-ui, sans-serif';
-    ctx.fillText('START WATCH', btn.x + btn.width / 2, btn.y + 33);
+    ctx.font = '700 15px system-ui, sans-serif';
+    ctx.fillText(
+      `START LEVEL ${game.selectedStartLevel}`,
+      btn.x + btn.width / 2,
+      btn.y + 30
+    );
 
     ctx.fillStyle = p.uiMuted;
     ctx.font = '12px system-ui, sans-serif';
     ctx.fillText(
-      'Click START WATCH or press SPACE / ENTER',
+      'Click a level or press SPACE / ENTER to begin',
       this.width / 2,
-      cardY + 248
+      cardY + 282
     );
+    ctx.restore();
+  }
+
+  _drawLevelIntro(game) {
+    const ctx = this.ctx;
+    const p = this.palette;
+
+    ctx.fillStyle = 'rgba(4, 10, 20, 0.48)';
+    ctx.fillRect(0, 0, this.width, this.height);
+
+    const cardW = 520;
+    const cardH = 300;
+    const cardX = (this.width - cardW) / 2;
+    const cardY = 140;
+
+    ctx.save();
+    ctx.fillStyle = p.uiPanel;
+    ctx.strokeStyle = p.uiBorder;
+    ctx.lineWidth = 1.5;
+    this._roundRect(ctx, cardX, cardY, cardW, cardH, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = p.prismCore;
+    ctx.font = '700 13px system-ui, sans-serif';
+    ctx.fillText(`LEVEL ${game.level.number} OF 5`, this.width / 2, cardY + 42);
+
+    ctx.fillStyle = p.uiText;
+    ctx.font = '700 34px Georgia, "Times New Roman", serif';
+    ctx.fillText(game.level.title.toUpperCase(), this.width / 2, cardY + 84);
+
+    // Wrapped level introduction text
+    ctx.fillStyle = p.uiMuted;
+    ctx.font = '14px system-ui, sans-serif';
+    this._drawWrappedText(ctx, game.level.intro, this.width / 2, cardY + 118, cardW - 76, 20);
+
+    // Highlighted Objective Box
+    const objW = cardW - 76;
+    const objX = cardX + 38;
+    const objY = cardY + 162;
+    ctx.fillStyle = 'rgba(13, 34, 61, 0.85)';
+    ctx.strokeStyle = p.uiAccent;
+    ctx.lineWidth = 1.2;
+    this._roundRect(ctx, objX, objY, objW, 38, 7);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = p.uiAccent;
+    ctx.font = '700 13px system-ui, sans-serif';
+    ctx.fillText(`OBJECTIVE: ${game.level.objectiveText}`, this.width / 2, objY + 24);
+
+    // Begin Level Button
+    const btn = game.beginLevelButton;
+    ctx.fillStyle = btn.hovered ? p.uiAccentHover : p.uiAccent;
+    this._roundRect(ctx, btn.x, btn.y, btn.width, btn.height, 8);
+    ctx.fill();
+
+    ctx.fillStyle = '#091524';
+    ctx.font = '700 15px system-ui, sans-serif';
+    ctx.fillText(`BEGIN LEVEL ${game.level.number} →`, btn.x + btn.width / 2, btn.y + 30);
+
+    ctx.fillStyle = p.uiMuted;
+    ctx.font = '12px system-ui, sans-serif';
+    ctx.fillText('Press SPACE / ENTER to start  •  ESC: Back', this.width / 2, cardY + 282);
+    ctx.restore();
+  }
+
+  _drawWrappedText(ctx, text, centerX, startY, maxWidth, lineHeight) {
+    const words = text.split(' ');
+    let line = '';
+    let y = startY;
+    for (const word of words) {
+      const test = line ? `${line} ${word}` : word;
+      if (ctx.measureText(test).width > maxWidth && line) {
+        ctx.fillText(line, centerX, y);
+        line = word;
+        y += lineHeight;
+      } else {
+        line = test;
+      }
+    }
+    if (line) {
+      ctx.fillText(line, centerX, y);
+    }
+  }
+
+  _drawTransitionOverlay(game) {
+    if (game.transition.alpha <= 0.01) return;
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.fillStyle = `rgba(6, 16, 31, ${game.transition.alpha.toFixed(3)})`;
+    ctx.fillRect(0, 0, this.width, this.height);
     ctx.restore();
   }
 
@@ -1330,8 +1469,10 @@ export class Renderer {
 
     // Next Level Button
     const btn = game.nextLevelButton;
-    const isFinal = game.level.number >= 3;
-    const btnLabel = isFinal ? 'PLAY AGAIN (LEVEL 1)' : `NEXT LEVEL (LEVEL ${game.level.number + 1}) →`;
+    const isFinal = game.level.number >= 5;
+    const btnLabel = isFinal
+      ? 'PLAY AGAIN (LEVEL 1)'
+      : `NEXT LEVEL (LEVEL ${game.level.number + 1}) →`;
 
     ctx.fillStyle = btn.hovered ? p.uiAccentHover : p.uiAccent;
     this._roundRect(ctx, btn.x, btn.y, btn.width, btn.height, 8);

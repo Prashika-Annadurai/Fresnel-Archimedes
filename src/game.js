@@ -6,30 +6,52 @@ import { createInitialObjects, OBJECT_TYPES } from './objects.js';
 
 export const GAME_STATES = {
   START: 'start',
+  LEVEL_INTRO: 'level_intro',
   PLAYING: 'playing',
   VICTORY: 'victory',
 };
 
-const LEVEL_CONFIGS = [
+export const LEVEL_CONFIGS = [
   {
     number: 1,
     title: 'First Watch',
-    objectiveText: 'Fill upper cisterns to 500 L',
-    targetVolume: 500,
+    intro: 'Begin the evening watch. Rotate the Archimedes screw-pumps to lift coastal water into the upper cisterns.',
+    objectiveText: 'Fill upper cisterns to 400 L',
+    targetVolume: 400,
     initialWestVolume: 120,
     initialEastVolume: 80,
   },
   {
     number: 2,
     title: 'Rising Tide',
-    objectiveText: 'Fill upper cisterns to 750 L',
-    targetVolume: 750,
+    intro: 'The tide is rising. Couple the lower jetty pump with the upper screw node to transfer water uphill.',
+    objectiveText: 'Fill upper cisterns to 550 L',
+    targetVolume: 550,
     initialWestVolume: 100,
     initialEastVolume: 50,
   },
   {
     number: 3,
-    title: 'Full Reservoir',
+    title: 'Fresnel Surge',
+    intro: 'Night fog thickens along the headland. Keep both screw nodes turning to sustain cistern pressure.',
+    objectiveText: 'Fill upper cisterns to 700 L',
+    targetVolume: 700,
+    initialWestVolume: 80,
+    initialEastVolume: 40,
+  },
+  {
+    number: 4,
+    title: 'Gale Watch',
+    intro: 'Strong coastal gusts sweep the pier. Maintain steady assembly transfers to reach high reservoir capacity.',
+    objectiveText: 'Fill upper cisterns to 800 L',
+    targetVolume: 800,
+    initialWestVolume: 60,
+    initialEastVolume: 40,
+  },
+  {
+    number: 5,
+    title: 'Grand Reservoir',
+    intro: 'Final watch of the night! Fill both upper cisterns to maximum capacity to power the grand Fresnel beacon.',
     objectiveText: 'Fill upper cisterns to 900 L',
     targetVolume: 900,
     initialWestVolume: 50,
@@ -239,12 +261,24 @@ export class Game {
     this.waterDeliveredVolume = 0;
     this.waterEffects = [];
 
+    this.unlockedLevel = this._loadUnlockedLevel();
+    this.selectedStartLevel = 1;
+
     this.level = {
       number: 1,
-      title: 'First Watch',
-      objectiveText: 'Fill upper cisterns to 500 L',
-      targetVolume: 500,
+      title: LEVEL_CONFIGS[0].title,
+      intro: LEVEL_CONFIGS[0].intro,
+      objectiveText: LEVEL_CONFIGS[0].objectiveText,
+      targetVolume: LEVEL_CONFIGS[0].targetVolume,
       completed: false,
+    };
+
+    // Screen fade transition state
+    this.transition = {
+      alpha: 0,
+      phase: 'idle',
+      speed: 3.4,
+      onMidpoint: null,
     };
 
     this.archimedesAssembly = {
@@ -256,19 +290,36 @@ export class Game {
       activeTransfer: false,
     };
 
-    // Start & Victory button bounds in canvas coordinates (1000x600)
+    // Start, Level Intro, and Victory button bounds in canvas coordinates (1000x600)
     this.startButton = {
       x: width / 2 - 115,
-      y: 332,
+      y: 350,
       width: 230,
-      height: 54,
+      height: 50,
+      hovered: false,
+    };
+
+    this.levelSelectButtons = LEVEL_CONFIGS.map((cfg, idx) => ({
+      level: cfg.number,
+      x: width / 2 - 125 + idx * 52,
+      y: 294,
+      width: 42,
+      height: 36,
+      hovered: false,
+    }));
+
+    this.beginLevelButton = {
+      x: width / 2 - 115,
+      y: 354,
+      width: 230,
+      height: 50,
       hovered: false,
     };
 
     this.nextLevelButton = {
-      x: width / 2 - 120,
-      y: 342,
-      width: 240,
+      x: width / 2 - 125,
+      y: 344,
+      width: 250,
       height: 52,
       hovered: false,
     };
@@ -354,12 +405,66 @@ export class Game {
     this._updateWaterParcelTransport(dt);
     this._updateWaterEffects(dt);
 
-    if (this.state === GAME_STATES.START) {
-      this._updateStartScreen(dt, input);
-    } else if (this.state === GAME_STATES.PLAYING) {
-      this._updatePlaying(dt, input);
-    } else if (this.state === GAME_STATES.VICTORY) {
-      this._updateVictoryScreen(dt, input);
+    this._updateTransition(dt);
+
+    if (this.transition.phase === 'idle') {
+      if (this.state === GAME_STATES.START) {
+        this._updateStartScreen(dt, input);
+      } else if (this.state === GAME_STATES.LEVEL_INTRO) {
+        this._updateLevelIntro(dt, input);
+      } else if (this.state === GAME_STATES.PLAYING) {
+        this._updatePlaying(dt, input);
+      } else if (this.state === GAME_STATES.VICTORY) {
+        this._updateVictoryScreen(dt, input);
+      }
+    } else {
+      this.lighthouse.beamAngle = Math.sin(this.time * this.lighthouse.sweepSpeed) * 0.34 + 0.08;
+    }
+  }
+
+  _loadUnlockedLevel() {
+    try {
+      const saved = Number(localStorage.getItem('fresnel_unlocked_level'));
+      if (Number.isFinite(saved) && saved >= 1 && saved <= LEVEL_CONFIGS.length) {
+        return saved;
+      }
+    } catch {
+      // Ignore storage errors in restricted contexts
+    }
+    return 1;
+  }
+
+  _saveUnlockedLevel(levelNum) {
+    try {
+      localStorage.setItem('fresnel_unlocked_level', String(levelNum));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  _startTransition(onMidpoint) {
+    if (this.transition.phase !== 'idle') return;
+    this.transition.phase = 'out';
+    this.transition.alpha = 0;
+    this.transition.onMidpoint = onMidpoint;
+  }
+
+  _updateTransition(dt) {
+    const tr = this.transition;
+    if (tr.phase === 'out') {
+      tr.alpha = Math.min(1, tr.alpha + tr.speed * dt);
+      if (tr.alpha >= 1) {
+        if (tr.onMidpoint) {
+          tr.onMidpoint();
+          tr.onMidpoint = null;
+        }
+        tr.phase = 'in';
+      }
+    } else if (tr.phase === 'in') {
+      tr.alpha = Math.max(0, tr.alpha - tr.speed * dt);
+      if (tr.alpha <= 0) {
+        tr.phase = 'idle';
+      }
     }
   }
 
@@ -367,6 +472,22 @@ export class Game {
     this.lighthouse.beamAngle = Math.sin(this.time * this.lighthouse.sweepSpeed) * 0.34 + 0.08;
 
     const mouse = input.getMousePos();
+
+    // Handle level selector buttons
+    for (const lBtn of this.levelSelectButtons) {
+      const unlocked = lBtn.level <= this.unlockedLevel;
+      lBtn.hovered =
+        unlocked &&
+        mouse.x >= lBtn.x &&
+        mouse.x <= lBtn.x + lBtn.width &&
+        mouse.y >= lBtn.y &&
+        mouse.y <= lBtn.y + lBtn.height;
+
+      if (lBtn.hovered && input.wasMouseClicked()) {
+        this.selectedStartLevel = lBtn.level;
+      }
+    }
+
     const btn = this.startButton;
     btn.hovered =
       mouse.x >= btn.x &&
@@ -380,8 +501,41 @@ export class Game {
       input.wasKeyPressed('Enter');
 
     if (startTriggered) {
-      this.loadLevel(1);
-      this.state = GAME_STATES.PLAYING;
+      const targetLevel = Math.min(this.selectedStartLevel, this.unlockedLevel);
+      this._startTransition(() => {
+        this.loadLevel(targetLevel);
+        this.state = GAME_STATES.LEVEL_INTRO;
+      });
+    }
+  }
+
+  _updateLevelIntro(dt, input) {
+    this.lighthouse.beamAngle = Math.sin(this.time * this.lighthouse.sweepSpeed) * 0.34 + 0.08;
+
+    if (input.wasKeyPressed('Escape')) {
+      this._startTransition(() => {
+        this.state = GAME_STATES.START;
+      });
+      return;
+    }
+
+    const mouse = input.getMousePos();
+    const btn = this.beginLevelButton;
+    btn.hovered =
+      mouse.x >= btn.x &&
+      mouse.x <= btn.x + btn.width &&
+      mouse.y >= btn.y &&
+      mouse.y <= btn.y + btn.height;
+
+    const beginTriggered =
+      (btn.hovered && input.wasMouseClicked()) ||
+      input.wasKeyPressed('Space') ||
+      input.wasKeyPressed('Enter');
+
+    if (beginTriggered) {
+      this._startTransition(() => {
+        this.state = GAME_STATES.PLAYING;
+      });
     }
   }
 
@@ -389,7 +543,9 @@ export class Game {
     this.lighthouse.beamAngle = Math.sin(this.time * this.lighthouse.sweepSpeed) * 0.34 + 0.08;
 
     if (input.wasKeyPressed('Escape')) {
-      this.state = GAME_STATES.START;
+      this._startTransition(() => {
+        this.state = GAME_STATES.START;
+      });
       return;
     }
 
@@ -408,8 +564,11 @@ export class Game {
 
     if (proceedTriggered) {
       const nextNum = this.level.number >= LEVEL_CONFIGS.length ? 1 : this.level.number + 1;
-      this.loadLevel(nextNum);
-      this.state = GAME_STATES.PLAYING;
+      this.selectedStartLevel = nextNum;
+      this._startTransition(() => {
+        this.loadLevel(nextNum);
+        this.state = GAME_STATES.LEVEL_INTRO;
+      });
     }
   }
 
@@ -418,6 +577,7 @@ export class Game {
     this.level = {
       number: cfg.number,
       title: cfg.title,
+      intro: cfg.intro,
       objectiveText: cfg.objectiveText,
       targetVolume: cfg.targetVolume,
       completed: false,
@@ -834,7 +994,13 @@ export class Game {
     if (stats.currentVolume >= this.level.targetVolume && !this.level.completed) {
       this.level.completed = true;
       this.draggedScrew = null;
-      this.state = GAME_STATES.VICTORY;
+      if (this.level.number >= this.unlockedLevel && this.unlockedLevel < LEVEL_CONFIGS.length) {
+        this.unlockedLevel = this.level.number + 1;
+        this._saveUnlockedLevel(this.unlockedLevel);
+      }
+      this._startTransition(() => {
+        this.state = GAME_STATES.VICTORY;
+      });
     }
 
     return Math.round(totalAdded);
