@@ -8,6 +8,7 @@ export const GAME_STATES = {
   START: 'start',
   LEVEL_INTRO: 'level_intro',
   PLAYING: 'playing',
+  PAUSED: 'paused',
   VICTORY: 'victory',
   FAILED: 'failed',
 };
@@ -370,6 +371,20 @@ export class Game {
       hovered: false,
     };
 
+    this.pauseButton = {
+      x: width - 218,
+      y: height - 44,
+      width: 96,
+      height: 30,
+      hovered: false,
+    };
+
+    this.pauseMenuButtons = {
+      resume: { x: width / 2 - 115, y: 244, width: 230, height: 44, hovered: false },
+      restart: { x: width / 2 - 115, y: 298, width: 230, height: 44, hovered: false },
+      mainMenu: { x: width / 2 - 115, y: 352, width: 230, height: 44, hovered: false },
+    };
+
     this.stars = this._createStars(60);
     this.clouds = this._createClouds(5);
     this.smokePuffs = this._createSmokePuffs(6);
@@ -414,8 +429,6 @@ export class Game {
   }
 
   update(dt, input) {
-    this.time += dt;
-
     // Unlock Web Audio on first user interaction & handle global mute/unmute
     if (input.wasMouseClicked() || input.keysPressed.size > 0) {
       this.sound?.unlock();
@@ -434,6 +447,16 @@ export class Game {
     if (muteToggled) {
       this.sound?.toggleMute();
     }
+
+    this._updateTransition(dt);
+
+    if (this.state === GAME_STATES.PAUSED) {
+      this._updatePaused(input);
+      this.sound?.updateContinuous({ windRatio: 0, maxPumpSpeed: 0 });
+      return;
+    }
+
+    this.time += dt;
 
     for (const cloud of this.clouds) {
       cloud.x += cloud.speed * dt;
@@ -488,8 +511,6 @@ export class Game {
       this.wind.strength / Math.max(1, this.wind.maxStrength)
     );
     this.sound?.updateContinuous({ windRatio, maxPumpSpeed });
-
-    this._updateTransition(dt);
 
     if (this.transition.phase === 'idle') {
       if (this.state === GAME_STATES.START) {
@@ -600,7 +621,7 @@ export class Game {
 
     if (input.wasKeyPressed('Escape')) {
       this._startTransition(() => {
-        this.state = GAME_STATES.START;
+        this.resetToMainMenu();
       });
       return;
     }
@@ -630,7 +651,7 @@ export class Game {
 
     if (input.wasKeyPressed('Escape')) {
       this._startTransition(() => {
-        this.state = GAME_STATES.START;
+        this.resetToMainMenu();
       });
       return;
     }
@@ -663,7 +684,7 @@ export class Game {
 
     if (input.wasKeyPressed('Escape')) {
       this._startTransition(() => {
-        this.state = GAME_STATES.START;
+        this.resetToMainMenu();
       });
       return;
     }
@@ -836,11 +857,45 @@ export class Game {
     this.wind.gustCount = 0;
     this.archimedesAssembly.transferCount = 0;
     this.archimedesAssembly.transferFlash = 0;
+    this.archimedesAssembly.conduitFlow = 0;
     this.archimedesAssembly.activeTransfer = false;
     this.objects = createInitialObjects(this.environment.platforms, cfg.layoutVariant);
     this.selectedObject = null;
     this.selectedSlot = null;
     this.draggedScrew = null;
+    this.dragDistance = 0;
+  }
+
+  resetToMainMenu() {
+    this.loadLevel(this.selectedStartLevel);
+    this.state = GAME_STATES.START;
+  }
+
+  _updatePaused(input) {
+    if (input.wasKeyPressed('Escape') || input.wasKeyPressed('KeyP')) {
+      this.state = GAME_STATES.PLAYING;
+      return;
+    }
+
+    const mouse = input.getMousePos();
+    const { resume, restart, mainMenu } = this.pauseMenuButtons;
+
+    for (const btn of [resume, restart, mainMenu]) {
+      btn.hovered =
+        mouse.x >= btn.x &&
+        mouse.x <= btn.x + btn.width &&
+        mouse.y >= btn.y &&
+        mouse.y <= btn.y + btn.height;
+    }
+
+    if ((resume.hovered && input.wasMouseClicked()) || input.wasKeyPressed('Space') || input.wasKeyPressed('Enter')) {
+      this.state = GAME_STATES.PLAYING;
+    } else if (restart.hovered && input.wasMouseClicked()) {
+      this.loadLevel(this.level.number);
+      this.state = GAME_STATES.PLAYING;
+    } else if (mainMenu.hovered && input.wasMouseClicked()) {
+      this.resetToMainMenu();
+    }
   }
 
   _buildPlatforms(layoutVariant) {
@@ -947,10 +1002,21 @@ export class Game {
   }
 
   _updatePlaying(dt, input) {
-    if (input.wasKeyPressed('Escape')) {
-      this._startTransition(() => {
-        this.state = GAME_STATES.START;
-      });
+    const mouse = input.getMousePos();
+    const pBtn = this.pauseButton;
+    pBtn.hovered =
+      mouse.x >= pBtn.x &&
+      mouse.x <= pBtn.x + pBtn.width &&
+      mouse.y >= pBtn.y &&
+      mouse.y <= pBtn.y + pBtn.height;
+
+    if (
+      input.wasKeyPressed('Escape') ||
+      input.wasKeyPressed('KeyP') ||
+      (pBtn.hovered && input.wasMouseClicked())
+    ) {
+      this.draggedScrew = null;
+      this.state = GAME_STATES.PAUSED;
       return;
     }
 
@@ -962,8 +1028,6 @@ export class Game {
         return;
       }
     }
-
-    const mouse = input.getMousePos();
 
     // Update hover state on interactive objects first
     let hoveredObject = null;

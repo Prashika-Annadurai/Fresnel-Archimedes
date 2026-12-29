@@ -46,10 +46,15 @@ export class Renderer {
       this._drawVictoryScreen(game);
     } else if (game.state === GAME_STATES.FAILED) {
       this._drawFailedScreen(game);
+    } else if (game.state === GAME_STATES.PAUSED) {
+      this._drawPlayingHud(game);
+      this._drawCisternProgressPanel(game);
+      this._drawPauseMenu(game);
     } else {
       this._drawPlayingHud(game);
       this._drawCisternProgressPanel(game);
       this._drawInteractiveTutorial(game);
+      this._drawPauseButton(game);
     }
 
     this._drawSoundControl(game);
@@ -1765,6 +1770,92 @@ export class Renderer {
     }
   }
 
+  _drawPauseButton(game) {
+    const ctx = this.ctx;
+    const p = this.palette;
+    const btn = game.pauseButton;
+
+    ctx.save();
+    ctx.fillStyle = btn.hovered ? 'rgba(18, 38, 64, 0.92)' : p.uiPanel;
+    ctx.strokeStyle = btn.hovered ? p.uiAccent : p.uiBorder;
+    ctx.lineWidth = 1.2;
+    this._roundRect(ctx, btn.x, btn.y, btn.width, btn.height, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = '600 11px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = p.uiText;
+    ctx.fillText('⏸ PAUSE', btn.x + btn.width / 2, btn.y + 19);
+    ctx.restore();
+  }
+
+  _drawPauseMenu(game) {
+    const ctx = this.ctx;
+    const p = this.palette;
+
+    ctx.fillStyle = 'rgba(4, 10, 20, 0.58)';
+    ctx.fillRect(0, 0, this.width, this.height);
+
+    const cardW = 360;
+    const cardH = 310;
+    const cardX = (this.width - cardW) / 2;
+    const cardY = 136;
+
+    ctx.save();
+    ctx.fillStyle = p.uiPanel;
+    ctx.strokeStyle = p.uiBorder;
+    ctx.lineWidth = 1.6;
+    this._roundRect(ctx, cardX, cardY, cardW, cardH, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = p.prismCore;
+    ctx.font = '700 12px system-ui, sans-serif';
+    ctx.fillText(
+      `LEVEL ${game.level.number}  •  ${game.level.title.toUpperCase()}`,
+      this.width / 2,
+      cardY + 38
+    );
+
+    ctx.fillStyle = p.uiText;
+    ctx.font = '700 30px Georgia, "Times New Roman", serif';
+    ctx.fillText('WATCH PAUSED', this.width / 2, cardY + 78);
+
+    const { resume, restart, mainMenu } = game.pauseMenuButtons;
+    const items = [
+      { btn: resume, label: 'RESUME WATCH', primary: true },
+      { btn: restart, label: `RESTART LEVEL ${game.level.number}`, primary: false },
+      { btn: mainMenu, label: 'MAIN MENU', primary: false },
+    ];
+
+    for (const item of items) {
+      const { btn, label, primary } = item;
+      ctx.fillStyle = primary
+        ? btn.hovered
+          ? p.uiAccentHover
+          : p.uiAccent
+        : btn.hovered
+          ? 'rgba(36, 62, 92, 0.95)'
+          : 'rgba(20, 38, 60, 0.88)';
+      ctx.strokeStyle = primary ? p.uiAccentHover : btn.hovered ? p.uiAccent : p.uiBorder;
+      ctx.lineWidth = 1.2;
+      this._roundRect(ctx, btn.x, btn.y, btn.width, btn.height, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = primary ? '#091524' : p.uiText;
+      ctx.font = '700 14px system-ui, sans-serif';
+      ctx.fillText(label, btn.x + btn.width / 2, btn.y + 27);
+    }
+
+    ctx.fillStyle = p.uiMuted;
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.fillText('Press ESC / P to resume', this.width / 2, cardY + 292);
+    ctx.restore();
+  }
+
   _drawSoundControl(game) {
     const ctx = this.ctx;
     const p = this.palette;
@@ -2018,7 +2109,7 @@ export class Renderer {
     // 2. Bottom-center Clean Screw-Pump Controls Bar
     ctx.save();
     const hintText =
-      'Rotate Screw-Pumps: Drag Pump  •  Scroll Wheel  •  A / D or ← / →  •  R: Reverse  •  ESC: Menu';
+      'Rotate Screw-Pumps: Drag Pump  •  Scroll Wheel  •  A / D or ← / →  •  R: Reverse  •  ESC / P: Pause';
     ctx.font = '12px system-ui, sans-serif';
     const barW = Math.min(this.width - 40, ctx.measureText(hintText).width + 36);
     const barH = 30;
