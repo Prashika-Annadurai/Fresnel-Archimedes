@@ -49,6 +49,7 @@ export class Renderer {
     } else {
       this._drawPlayingHud(game);
       this._drawCisternProgressPanel(game);
+      this._drawInteractiveTutorial(game);
     }
 
     this._drawSoundControl(game);
@@ -1154,6 +1155,56 @@ export class Renderer {
         ctx.restore();
       }
 
+      // Important object highlight cues (tutorial targets, loose tokens in wind, idle pumps)
+      if (isPlaying) {
+        const isTutorialScrew =
+          game.tutorial.active &&
+          game.tutorial.step === 0 &&
+          obj.type === OBJECT_TYPES.ARCHIMEDES_SCREW;
+        const isTutorialParcel =
+          game.tutorial.active &&
+          game.tutorial.step === 1 &&
+          obj.type === OBJECT_TYPES.WATER_PARCEL;
+        const isLooseInWind =
+          obj.type === OBJECT_TYPES.LIGHTWEIGHT_TOKEN &&
+          !obj.active &&
+          !obj.fallen &&
+          game.wind.strength > 12;
+
+        if (isTutorialScrew || isTutorialParcel || isLooseInWind) {
+          const pulse = 0.55 + 0.45 * Math.sin(game.time * 5 + obj.x * 0.03);
+          const ringColor = isLooseInWind
+            ? `rgba(255, 145, 102, ${(0.8 * pulse).toFixed(2)})`
+            : `rgba(255, 208, 107, ${(0.85 * pulse).toFixed(2)})`;
+          ctx.save();
+          ctx.strokeStyle = ringColor;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(
+            obj.x,
+            obj.y - obj.height * 0.5,
+            obj.width * 0.68 + pulse * 3,
+            obj.height * 0.62 + pulse * 3,
+            0,
+            0,
+            Math.PI * 2
+          );
+          ctx.stroke();
+
+          if (isTutorialScrew || isTutorialParcel) {
+            const bobY = obj.y - obj.height - 10 - pulse * 4;
+            ctx.fillStyle = p.uiAccentHover;
+            ctx.beginPath();
+            ctx.moveTo(obj.x, bobY + 6);
+            ctx.lineTo(obj.x - 5, bobY);
+            ctx.lineTo(obj.x + 5, bobY);
+            ctx.closePath();
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+      }
+
       if (obj.type === OBJECT_TYPES.WATER_PARCEL) {
         this._drawWaterParcel(obj, game.time);
         if (obj.inFog) {
@@ -1629,10 +1680,10 @@ export class Renderer {
     ctx.fillStyle = 'rgba(4, 10, 20, 0.48)';
     ctx.fillRect(0, 0, this.width, this.height);
 
-    const cardW = 520;
-    const cardH = 300;
+    const cardW = 540;
+    const cardH = 336;
     const cardX = (this.width - cardW) / 2;
-    const cardY = 140;
+    const cardY = 126;
 
     ctx.save();
     ctx.fillStyle = p.uiPanel;
@@ -1645,34 +1696,42 @@ export class Renderer {
     ctx.textAlign = 'center';
     ctx.fillStyle = p.prismCore;
     ctx.font = '700 13px system-ui, sans-serif';
-    ctx.fillText(`LEVEL ${game.level.number} OF 5`, this.width / 2, cardY + 42);
+    ctx.fillText(`LEVEL ${game.level.number} OF 5`, this.width / 2, cardY + 38);
 
     ctx.fillStyle = p.uiText;
     ctx.font = '700 34px Georgia, "Times New Roman", serif';
-    ctx.fillText(game.level.title.toUpperCase(), this.width / 2, cardY + 84);
+    ctx.fillText(game.level.title.toUpperCase(), this.width / 2, cardY + 78);
 
     // Wrapped level introduction text
     ctx.fillStyle = p.uiMuted;
     ctx.font = '14px system-ui, sans-serif';
-    this._drawWrappedText(ctx, game.level.intro, this.width / 2, cardY + 118, cardW - 76, 20);
+    this._drawWrappedText(ctx, game.level.intro, this.width / 2, cardY + 110, cardW - 76, 19);
 
     // Highlighted Objective Box
     const objW = cardW - 76;
     const objX = cardX + 38;
-    const objY = cardY + 162;
+    const objY = cardY + 154;
     ctx.fillStyle = 'rgba(13, 34, 61, 0.85)';
     ctx.strokeStyle = p.uiAccent;
     ctx.lineWidth = 1.2;
-    this._roundRect(ctx, objX, objY, objW, 38, 7);
+    this._roundRect(ctx, objX, objY, objW, 34, 7);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = p.uiAccent;
     ctx.font = '700 13px system-ui, sans-serif';
-    ctx.fillText(`OBJECTIVE: ${game.level.objectiveText}`, this.width / 2, objY + 24);
+    ctx.fillText(`OBJECTIVE: ${game.level.objectiveText}`, this.width / 2, objY + 22);
+
+    // Level-specific tactical instruction
+    if (game.level.levelTip) {
+      ctx.fillStyle = p.prismCore;
+      ctx.font = '600 12px system-ui, sans-serif';
+      this._drawWrappedText(ctx, game.level.levelTip, this.width / 2, objY + 54, objW, 17);
+    }
 
     // Begin Level Button
     const btn = game.beginLevelButton;
+    btn.y = cardY + 242;
     ctx.fillStyle = btn.hovered ? p.uiAccentHover : p.uiAccent;
     this._roundRect(ctx, btn.x, btn.y, btn.width, btn.height, 8);
     ctx.fill();
@@ -1683,7 +1742,7 @@ export class Renderer {
 
     ctx.fillStyle = p.uiMuted;
     ctx.font = '12px system-ui, sans-serif';
-    ctx.fillText('Press SPACE / ENTER to start  •  ESC: Back', this.width / 2, cardY + 282);
+    ctx.fillText('Press SPACE / ENTER to start  •  ESC: Back', this.width / 2, cardY + 318);
     ctx.restore();
   }
 
@@ -2052,6 +2111,47 @@ export class Renderer {
       panelX + 14,
       panelY + 56
     );
+    ctx.restore();
+  }
+
+  _drawInteractiveTutorial(game) {
+    if (!game.tutorial?.active) return;
+    const ctx = this.ctx;
+    const p = this.palette;
+
+    const steps = [
+      'Step 1/3: Drag a Screw-Pump, scroll wheel, or press A / D to rotate it.',
+      'Step 2/3: Keep rotating forward (↻) to lift & transfer a Water Parcel.',
+      'Step 3/3: Deliver water into the Upper Cisterns! (Click loose tokens to anchor.)',
+    ];
+    const msg = steps[game.tutorial.step] ?? steps[0];
+
+    ctx.save();
+    ctx.font = '600 12px system-ui, sans-serif';
+    const textW = ctx.measureText(msg).width;
+    const boxW = Math.min(this.width - 80, textW + 150);
+    const boxH = 34;
+    const boxX = (this.width - boxW) / 2;
+    const boxY = 96;
+
+    ctx.fillStyle = 'rgba(10, 26, 48, 0.9)';
+    ctx.strokeStyle = p.uiAccent;
+    ctx.lineWidth = 1.4;
+    this._roundRect(ctx, boxX, boxY, boxW, boxH, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = p.uiAccent;
+    ctx.fillText('TUTORIAL', boxX + 12, boxY + 21);
+
+    ctx.fillStyle = p.uiText;
+    ctx.fillText(msg, boxX + 78, boxY + 21);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = p.uiMuted;
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.fillText('[T: Hide]', boxX + boxW - 10, boxY + 21);
     ctx.restore();
   }
 

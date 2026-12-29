@@ -24,6 +24,7 @@ export const LEVEL_CONFIGS = [
     fogCount: 1,
     fogSlow: 0.72,
     intro: 'Begin the evening watch. Rotate the Archimedes screw-pumps to lift coastal water into the upper cisterns.',
+    levelTip: 'Tip: Drag or scroll on a Screw-Pump (or press A/D) to lift Water Parcels into the Upper Cisterns.',
     objectiveText: 'Fill upper cisterns to 400 L',
     targetVolume: 400,
     initialWestVolume: 120,
@@ -40,6 +41,7 @@ export const LEVEL_CONFIGS = [
     fogCount: 2,
     fogSlow: 0.64,
     intro: 'New reef & cliff-ledge pump nodes are online! Chain water across all 4 screw nodes while the beacon boiler draws 1.8 L/s.',
+    levelTip: 'Tip: Keep the Reef, Cliff-Ledge, and Jetty Screw-Pumps spinning forward to chain water uphill.',
     objectiveText: 'Fill upper cisterns to 550 L',
     targetVolume: 550,
     initialWestVolume: 110,
@@ -56,6 +58,7 @@ export const LEVEL_CONFIGS = [
     fogCount: 2,
     fogSlow: 0.58,
     intro: 'Dual transfer paths! Route reef water via the Upper Aqueduct or Lower Jetty to beat the 100s watch timer.',
+    levelTip: 'Tip: Keep the Upper Aqueduct Screw-Pump active for a faster shortcut before the 100s timer runs out.',
     objectiveText: 'Fill upper cisterns to 680 L in 100s',
     targetVolume: 680,
     initialWestVolume: 100,
@@ -72,6 +75,7 @@ export const LEVEL_CONFIGS = [
     fogCount: 3,
     fogSlow: 0.54,
     intro: 'Interconnected assemblies! Reef & Jetty share an assist belt, while Cliff-Ledge & Aqueduct are inverse-geared. Coordinate both chains!',
+    levelTip: 'Tip: Watch orange ⇄ inverse gear belts and click Loose Tokens to anchor them before wind gusts hit!',
     objectiveText: 'Fill upper cisterns to 780 L in 110s',
     targetVolume: 780,
     initialWestVolume: 80,
@@ -88,6 +92,7 @@ export const LEVEL_CONFIGS = [
     fogCount: 4,
     fogSlow: 0.5,
     intro: 'Final watch! Combine all 6 screw nodes against dense sea-fog, fierce gusts, and storm sluice gates (click or shine beam to open).',
+    levelTip: 'Tip: Click Storm Sluice Gates or aim the Lighthouse Beam over them to clear blocked water paths!',
     objectiveText: 'Fill upper cisterns to 900 L in 120s',
     targetVolume: 900,
     initialWestVolume: 60,
@@ -283,9 +288,17 @@ export class Game {
       timeRemaining: LEVEL_CONFIGS[0].timeLimit,
       pumpSpeedMultiplier: LEVEL_CONFIGS[0].pumpSpeedMultiplier,
       intro: LEVEL_CONFIGS[0].intro,
+      levelTip: LEVEL_CONFIGS[0].levelTip,
       objectiveText: LEVEL_CONFIGS[0].objectiveText,
       targetVolume: LEVEL_CONFIGS[0].targetVolume,
       completed: false,
+    };
+
+    this.tutorial = {
+      active: true,
+      step: 0, // 0: rotate pump, 1: transfer water, 2: fill cistern
+      completed: false,
+      dismissed: false,
     };
 
     // Screen fade transition state
@@ -693,10 +706,16 @@ export class Game {
       timeRemaining: cfg.timeLimit,
       pumpSpeedMultiplier: cfg.pumpSpeedMultiplier,
       intro: cfg.intro,
+      levelTip: cfg.levelTip,
       objectiveText: cfg.objectiveText,
       targetVolume: cfg.targetVolume,
       completed: false,
     };
+
+    this.tutorial.active = cfg.number === 1 && !this.tutorial.completed && !this.tutorial.dismissed;
+    if (this.tutorial.active) {
+      this.tutorial.step = 0;
+    }
 
     this.environment.platforms = this._buildPlatforms(cfg.layoutVariant);
     this.wind.maxStrength = cfg.windMaxStrength;
@@ -995,6 +1014,7 @@ export class Game {
 
     this._updateScrewPumpControls(dt, input, hoveredObject);
     this._updateTransferObstacles(dt, input);
+    this._updateTutorial(input);
 
     // Aim Fresnel beam via keyboard or mouse
     const aimSpeed = 1.1;
@@ -1871,6 +1891,54 @@ export class Game {
             b.x += dir * push;
           }
         }
+      }
+    }
+  }
+
+  _updateTutorial(input) {
+    if (input.wasKeyPressed('KeyT')) {
+      if (this.tutorial.active) {
+        this.tutorial.active = false;
+        this.tutorial.dismissed = true;
+      } else {
+        this.tutorial.active = true;
+        this.tutorial.dismissed = false;
+        this.tutorial.completed = false;
+        this.tutorial.step = 0;
+      }
+      return;
+    }
+
+    if (!this.tutorial.active) return;
+
+    if (this.tutorial.step === 0) {
+      // Step 0 completes when player manually rotates or toggles a screw-pump
+      const rotated =
+        Boolean(this.draggedScrew) ||
+        input.getWheelDelta() !== 0 ||
+        input.isKeyDown('KeyA') ||
+        input.isKeyDown('KeyD') ||
+        input.isKeyDown('ArrowLeft') ||
+        input.isKeyDown('ArrowRight') ||
+        this.selectedObject?.type === OBJECT_TYPES.ARCHIMEDES_SCREW;
+      if (rotated) {
+        this.tutorial.step = 1;
+      }
+    } else if (this.tutorial.step === 1) {
+      // Step 1 completes when a parcel begins transferring or delivering
+      const moving = this.objects.some(
+        (o) =>
+          o.type === OBJECT_TYPES.WATER_PARCEL &&
+          (o.transportState === 'transferring' || o.transportState === 'delivering')
+      );
+      if (moving || this.archimedesAssembly.transferCount > 0 || this.waterDeliveredCount > 0) {
+        this.tutorial.step = 2;
+      }
+    } else if (this.tutorial.step === 2) {
+      // Step 2 completes on first water delivery into an upper cistern
+      if (this.waterDeliveredCount > 0) {
+        this.tutorial.completed = true;
+        this.tutorial.active = false;
       }
     }
   }
