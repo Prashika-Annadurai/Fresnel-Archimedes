@@ -10,8 +10,14 @@ export class InputManager {
     this.mouse = {
       x: canvas.width * 0.5,
       y: canvas.height * 0.5,
+      prevX: canvas.width * 0.5,
+      prevY: canvas.height * 0.5,
+      dx: 0,
+      dy: 0,
       down: false,
       clicked: false,
+      released: false,
+      wheelDelta: 0,
     };
 
     this._onKeyDown = this._handleKeyDown.bind(this);
@@ -19,12 +25,14 @@ export class InputManager {
     this._onMouseMove = this._handleMouseMove.bind(this);
     this._onMouseDown = this._handleMouseDown.bind(this);
     this._onMouseUp = this._handleMouseUp.bind(this);
+    this._onWheel = this._handleWheel.bind(this);
 
     window.addEventListener('keydown', this._onKeyDown);
     window.addEventListener('keyup', this._onKeyUp);
     canvas.addEventListener('mousemove', this._onMouseMove);
     canvas.addEventListener('mousedown', this._onMouseDown);
     window.addEventListener('mouseup', this._onMouseUp);
+    canvas.addEventListener('wheel', this._onWheel, { passive: false });
   }
 
   _handleKeyDown(event) {
@@ -56,6 +64,8 @@ export class InputManager {
 
   _handleMouseMove(event) {
     const pos = this._toCanvasCoords(event.clientX, event.clientY);
+    this.mouse.dx += pos.x - this.mouse.x;
+    this.mouse.dy += pos.y - this.mouse.y;
     this.mouse.x = pos.x;
     this.mouse.y = pos.y;
   }
@@ -65,13 +75,23 @@ export class InputManager {
     const pos = this._toCanvasCoords(event.clientX, event.clientY);
     this.mouse.x = pos.x;
     this.mouse.y = pos.y;
+    this.mouse.prevX = pos.x;
+    this.mouse.prevY = pos.y;
     this.mouse.down = true;
     this.mouse.clicked = true;
   }
 
   _handleMouseUp(event) {
     if (event.button !== 0) return;
+    if (this.mouse.down) {
+      this.mouse.released = true;
+    }
     this.mouse.down = false;
+  }
+
+  _handleWheel(event) {
+    event.preventDefault();
+    this.mouse.wheelDelta += event.deltaY;
   }
 
   isKeyDown(code) {
@@ -86,8 +106,24 @@ export class InputManager {
     return { x: this.mouse.x, y: this.mouse.y };
   }
 
+  getMouseDelta() {
+    return { dx: this.mouse.dx, dy: this.mouse.dy };
+  }
+
+  isMouseDown() {
+    return this.mouse.down;
+  }
+
   wasMouseClicked() {
     return this.mouse.clicked;
+  }
+
+  wasMouseReleased() {
+    return this.mouse.released;
+  }
+
+  getWheelDelta() {
+    return this.mouse.wheelDelta;
   }
 
   /**
@@ -96,6 +132,12 @@ export class InputManager {
   endFrame() {
     this.keysPressed.clear();
     this.mouse.clicked = false;
+    this.mouse.released = false;
+    this.mouse.dx = 0;
+    this.mouse.dy = 0;
+    this.mouse.wheelDelta = 0;
+    this.mouse.prevX = this.mouse.x;
+    this.mouse.prevY = this.mouse.y;
   }
 
   destroy() {
@@ -104,5 +146,6 @@ export class InputManager {
     this.canvas.removeEventListener('mousemove', this._onMouseMove);
     this.canvas.removeEventListener('mousedown', this._onMouseDown);
     window.removeEventListener('mouseup', this._onMouseUp);
+    this.canvas.removeEventListener('wheel', this._onWheel);
   }
 }

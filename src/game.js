@@ -181,6 +181,8 @@ export class Game {
     this.selectedSlot = null;
     this.objects = createInitialObjects(this.environment.platforms);
     this.selectedObject = null;
+    this.draggedScrew = null;
+    this.dragDistance = 0;
 
     // Start button bounds in canvas coordinates (1000x600)
     this.startButton = {
@@ -249,10 +251,23 @@ export class Game {
       this.ship.x = this.width + 85;
     }
 
-    // Update animated interactive objects (e.g., active Archimedes screw-pumps)
+    // Update animated interactive objects (smooth screw-pump rotation & flow)
     for (const obj of this.objects) {
-      if (obj.type === OBJECT_TYPES.ARCHIMEDES_SCREW && obj.active) {
-        obj.rotation = (obj.rotation + dt * obj.pumpRate * 2.4) % (Math.PI * 2);
+      if (obj.type === OBJECT_TYPES.ARCHIMEDES_SCREW) {
+        if (this.state === GAME_STATES.START && obj.active) {
+          const targetVel = obj.direction * obj.pumpRate * 2.2;
+          obj.angularVelocity += (targetVel - obj.angularVelocity) * Math.min(1, 6 * dt);
+        } else if (this.draggedScrew?.id !== obj.id) {
+          const targetVel = obj.active ? obj.direction * obj.pumpRate * 2.2 : 0;
+          const damping = 1 - Math.exp(-5.5 * dt);
+          obj.angularVelocity += (targetVel - obj.angularVelocity) * damping;
+        }
+
+        obj.rotation += obj.angularVelocity * dt;
+        obj.flowOffset += obj.angularVelocity * dt * 0.16;
+        if (Math.abs(obj.angularVelocity) > 0.15) {
+          obj.direction = obj.angularVelocity >= 0 ? 1 : -1;
+        }
       }
     }
 
@@ -321,9 +336,15 @@ export class Game {
         for (const obj of this.objects) {
           obj.selected = obj.id === hoveredObject.id;
         }
-        hoveredObject.active = !hoveredObject.active;
         this.selectedObject = hoveredObject;
         this.selectedSlot = null;
+
+        if (hoveredObject.type === OBJECT_TYPES.ARCHIMEDES_SCREW) {
+          this.draggedScrew = hoveredObject;
+          this.dragDistance = 0;
+        } else {
+          hoveredObject.active = !hoveredObject.active;
+        }
       } else if (hoveredSlot) {
         this.selectedSlot = hoveredSlot.id === this.selectedSlot?.id ? null : hoveredSlot;
         for (const obj of this.objects) {
@@ -332,6 +353,8 @@ export class Game {
         this.selectedObject = null;
       }
     }
+
+    this._updateScrewPumpControls(dt, input, hoveredObject);
 
     // Aim Fresnel beam via keyboard or mouse
     const aimSpeed = 1.1;
@@ -348,5 +371,87 @@ export class Game {
     }
 
     this.lighthouse.beamAngle = Math.max(-0.55, Math.min(0.65, this.lighthouse.beamAngle));
+  }
+
+  _updateScrewPumpControls(dt, input, hoveredObject) {
+    // 1. Mouse drag rotation on a grabbed screw-pump
+    if (this.draggedScrew && input.isMouseDown()) {
+      const { dx, dy } = input.getMouseDelta();
+      const move = Math.hypot(dx, dy);
+      this.dragDistance += move;
+
+      if (move > 0) {
+        // Dragging right/up rotates clockwise (forward); left/down rotates counter-clockwise (reverse)
+        const deltaAngle = (dx - dy * 0.65) * 0.085;
+        this.draggedScrew.rotation += deltaAngle;
+        this.draggedScrew.angularVelocity = Math.max(-14, Math.min(14, deltaAngle / Math.max(dt, 0.008)));
+        this.draggedScrew.flowOffset += deltaAngle * 0.16;
+        if (Math.abs(deltaAngle) > 0.002) {
+          this.draggedScrew.direction = deltaAngle >= 0 ? 1 : -1;
+        }
+      }
+    }
+
+    if (this.draggedScrew && input.wasMouseReleased()) {
+      // Short click without dragging toggles active auto-pump state
+      if (this.dragDistance < 5) {
+        this.draggedScrew.active = !this.draggedScrew.active;
+      }
+      this.draggedScrew = null;
+    }
+
+    // Determine target screw-pump for wheel & keyboard controls
+    const targetScrew =
+      this.draggedScrew ??
+      (hoveredObject?.type === OBJECT_TYPES.ARCHIMEDES_SCREW ? hoveredObject : null) ??
+      (this.selectedObject?.type === OBJECT_TYPES.ARCHIMEDES_SCREW ? this.selectedObject : null) ??
+      this.objects.find((o) => o.type === OBJECT_TYPES.ARCHIMEDES_SCREW);
+
+    if (!targetScrew) return;
+
+    // 2. Mouse wheel rotation
+    const wheelDelta = input.getWheelDelta();
+    if (wheelDelta !== 0 && (hoveredObject?.id === targetScrew.id || this.selectedObject?.id === targetScrew.id)) {
+      const impulse = -Math.sign(wheelDelta) * 3.6;
+      targetScrew.angularVelocity = Math.max(-12, Math.min(12, targetScrew.angularVelocity + impulse));
+      targetScrew.direction = targetScrew.angularVelocity >= 0 ? 1 : -1;
+      for (const obj of this.objects) {
+        obj.selected = obj.id === targetScrew.id;
+      }
+      this.selectedObject = targetScrew;
+    }
+
+    // 3. Smooth keyboard rotation: A/ArrowLeft/Q (reverse) and D/ArrowRight/E (forward)
+    let keyDir = 0;
+    if (input.isKeyDown('ArrowRight') || input.isKeyDown('KeyD') || input.isKeyDown('KeyE')) {
+      keyDir += 1;
+    }
+    if (input.isKeyDown('ArrowLeft') || input.isKeyDown('KeyA') || input.isKeyDown('KeyQ')) {
+      keyDir -= 1;
+    }
+
+    if (keyDir !== 0) {
+      for (const obj of this.objects) {
+        obj.selected = obj.id === targetScrew.id;
+      }
+      this.selectedObject = targetScrew;
+      const targetManualVel = keyDir * 8.5;
+      const accel = 1 - Math.exp(-10 * dt);
+      targetScrew.angularVelocity += (targetManualVel - targetScrew.angularVelocity) * accel;
+      targetScrew.direction = keyDir;
+    }
+
+    // 4. Reverse direction key (R)
+    if (input.wasKeyPressed('KeyR')) {
+      targetScrew.direction *= -1;
+      targetScrew.angularVelocity = -targetScrew.angularVelocity;
+      if (!targetScrew.active && Math.abs(targetScrew.angularVelocity) < 0.5) {
+        targetScrew.angularVelocity = targetScrew.direction * 4.5;
+      }
+      for (const obj of this.objects) {
+        obj.selected = obj.id === targetScrew.id;
+      }
+      this.selectedObject = targetScrew;
+    }
   }
 }

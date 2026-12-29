@@ -142,7 +142,15 @@ export class Renderer {
         if (obj.hovered) {
           ctx.font = '600 11px system-ui, sans-serif';
           ctx.textAlign = 'center';
-          const status = obj.active ? 'ON' : 'OFF';
+          let status = obj.active ? 'ON' : 'OFF';
+          if (obj.type === OBJECT_TYPES.ARCHIMEDES_SCREW) {
+            const speed = Math.abs(obj.angularVelocity);
+            if (speed > 0.25) {
+              status = obj.angularVelocity >= 0 ? 'FWD ↻' : 'REV ↺';
+            } else {
+              status = 'IDLE';
+            }
+          }
           const label = `${obj.label} [${status}]`;
           const labelW = ctx.measureText(label).width + 16;
           const labelX = Math.max(8, Math.min(this.width - labelW - 8, obj.x - labelW / 2));
@@ -358,13 +366,14 @@ export class Renderer {
     ctx.fillStyle = p.pipeMetal;
     ctx.fillRect(-19, -2, 38, 4);
 
-    // Animated helical screw flights
+    // Animated helical screw flights (handles both positive and negative rotation)
     ctx.save();
     ctx.beginPath();
     ctx.rect(-18, -7, 36, 14);
     ctx.clip();
 
-    const phaseShift = ((obj.rotation / (Math.PI * 2)) * 10) % 10;
+    const rawShift = (obj.rotation / (Math.PI * 2)) * 10;
+    const phaseShift = ((rawShift % 10) + 10) % 10;
     ctx.strokeStyle = p.screwHighlight;
     ctx.lineWidth = 3;
     for (let sx = -26 + phaseShift; sx <= 24; sx += 10) {
@@ -374,32 +383,90 @@ export class Renderer {
       ctx.stroke();
     }
 
-    // Rising water droplets inside trough when active
-    if (obj.active) {
-      ctx.fillStyle = p.parcelWaterLight;
+    // Water droplets inside trough moving in the current rotation direction
+    const speed = Math.abs(obj.angularVelocity);
+    if (obj.active || speed > 0.25) {
+      const dir = obj.angularVelocity >= 0 ? 1 : -1;
+      ctx.fillStyle = dir > 0 ? p.parcelWaterLight : '#ffb37a';
       for (let i = 0; i < 3; i++) {
-        const t = ((time * 0.9 + i * 0.33) % 1);
+        const rawT = obj.flowOffset + i * 0.333;
+        const t = ((rawT % 1) + 1) % 1;
         const dx = -15 + t * 30;
         ctx.beginPath();
-        ctx.arc(dx, 3, 2, 0, Math.PI * 2);
+        ctx.arc(dx, 3, 2.2, 0, Math.PI * 2);
         ctx.fill();
       }
     }
     ctx.restore();
 
-    // Top hand-crank / flywheel
+    // Top flywheel with rotating spokes & crank handle
+    ctx.fillStyle = p.brassDark;
+    ctx.beginPath();
+    ctx.arc(21, 0, 6.5, 0, Math.PI * 2);
+    ctx.fill();
+
     ctx.fillStyle = p.brass;
     ctx.beginPath();
     ctx.arc(21, 0, 5, 0, Math.PI * 2);
     ctx.fill();
-    const crankX = 21 + Math.cos(obj.rotation) * 6;
-    const crankY = Math.sin(obj.rotation) * 6;
+
+    // Rotating cross-spokes for unmistakable spin visibility
+    ctx.strokeStyle = p.brassLight;
+    ctx.lineWidth = 1.6;
+    for (let s = 0; s < 3; s++) {
+      const a = obj.rotation + (s * Math.PI * 2) / 3;
+      ctx.beginPath();
+      ctx.moveTo(21, 0);
+      ctx.lineTo(21 + Math.cos(a) * 5, Math.sin(a) * 5);
+      ctx.stroke();
+    }
+
+    const crankX = 21 + Math.cos(obj.rotation) * 7.5;
+    const crankY = Math.sin(obj.rotation) * 7.5;
     ctx.strokeStyle = p.brassLight;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(21, 0);
     ctx.lineTo(crankX, crankY);
     ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(crankX, crankY, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Visible directional arc arrow around the flywheel when rotating or interacted with
+    if (speed > 0.25 || obj.hovered || obj.selected) {
+      const dir = (speed > 0.25 ? obj.angularVelocity : obj.direction) >= 0 ? 1 : -1;
+      const arcColor = dir > 0 ? p.prismCore : '#ff9b6a';
+      const arcRadius = 11;
+      const startA = dir > 0 ? -Math.PI * 0.75 : Math.PI * 0.75;
+      const endA = dir > 0 ? Math.PI * 0.2 : -Math.PI * 0.2;
+
+      ctx.strokeStyle = arcColor;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(21, 0, arcRadius, startA, endA, dir < 0);
+      ctx.stroke();
+
+      // Arrowhead at endA
+      const tipX = 21 + Math.cos(endA) * arcRadius;
+      const tipY = Math.sin(endA) * arcRadius;
+      const tangent = endA + (dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
+      ctx.fillStyle = arcColor;
+      ctx.beginPath();
+      ctx.moveTo(tipX, tipY);
+      ctx.lineTo(
+        tipX - Math.cos(tangent - 0.5) * 5,
+        tipY - Math.sin(tangent - 0.5) * 5
+      );
+      ctx.lineTo(
+        tipX - Math.cos(tangent + 0.5) * 5,
+        tipY - Math.sin(tangent + 0.5) * 5
+      );
+      ctx.closePath();
+      ctx.fill();
+    }
 
     ctx.restore();
     ctx.restore();
@@ -1007,7 +1074,15 @@ export class Renderer {
         if (obj.hovered) {
           ctx.font = '600 11px system-ui, sans-serif';
           ctx.textAlign = 'center';
-          const status = obj.active ? 'ON' : 'OFF';
+          let status = obj.active ? 'ON' : 'OFF';
+          if (obj.type === OBJECT_TYPES.ARCHIMEDES_SCREW) {
+            const speed = Math.abs(obj.angularVelocity);
+            if (speed > 0.25) {
+              status = obj.angularVelocity >= 0 ? 'FWD ↻' : 'REV ↺';
+            } else {
+              status = 'IDLE';
+            }
+          }
           const label = `${obj.label} [${status}]`;
           const labelW = ctx.measureText(label).width + 16;
           const labelX = Math.max(8, Math.min(this.width - labelW - 8, obj.x - labelW / 2));
@@ -1223,13 +1298,14 @@ export class Renderer {
     ctx.fillStyle = p.pipeMetal;
     ctx.fillRect(-19, -2, 38, 4);
 
-    // Animated helical screw flights
+    // Animated helical screw flights (handles both positive and negative rotation)
     ctx.save();
     ctx.beginPath();
     ctx.rect(-18, -7, 36, 14);
     ctx.clip();
 
-    const phaseShift = ((obj.rotation / (Math.PI * 2)) * 10) % 10;
+    const rawShift = (obj.rotation / (Math.PI * 2)) * 10;
+    const phaseShift = ((rawShift % 10) + 10) % 10;
     ctx.strokeStyle = p.screwHighlight;
     ctx.lineWidth = 3;
     for (let sx = -26 + phaseShift; sx <= 24; sx += 10) {
@@ -1239,32 +1315,90 @@ export class Renderer {
       ctx.stroke();
     }
 
-    // Rising water droplets inside trough when active
-    if (obj.active) {
-      ctx.fillStyle = p.parcelWaterLight;
+    // Water droplets inside trough moving in the current rotation direction
+    const speed = Math.abs(obj.angularVelocity);
+    if (obj.active || speed > 0.25) {
+      const dir = obj.angularVelocity >= 0 ? 1 : -1;
+      ctx.fillStyle = dir > 0 ? p.parcelWaterLight : '#ffb37a';
       for (let i = 0; i < 3; i++) {
-        const t = ((time * 0.9 + i * 0.33) % 1);
+        const rawT = obj.flowOffset + i * 0.333;
+        const t = ((rawT % 1) + 1) % 1;
         const dx = -15 + t * 30;
         ctx.beginPath();
-        ctx.arc(dx, 3, 2, 0, Math.PI * 2);
+        ctx.arc(dx, 3, 2.2, 0, Math.PI * 2);
         ctx.fill();
       }
     }
     ctx.restore();
 
-    // Top hand-crank / flywheel
+    // Top flywheel with rotating spokes & crank handle
+    ctx.fillStyle = p.brassDark;
+    ctx.beginPath();
+    ctx.arc(21, 0, 6.5, 0, Math.PI * 2);
+    ctx.fill();
+
     ctx.fillStyle = p.brass;
     ctx.beginPath();
     ctx.arc(21, 0, 5, 0, Math.PI * 2);
     ctx.fill();
-    const crankX = 21 + Math.cos(obj.rotation) * 6;
-    const crankY = Math.sin(obj.rotation) * 6;
+
+    // Rotating cross-spokes for unmistakable spin visibility
+    ctx.strokeStyle = p.brassLight;
+    ctx.lineWidth = 1.6;
+    for (let s = 0; s < 3; s++) {
+      const a = obj.rotation + (s * Math.PI * 2) / 3;
+      ctx.beginPath();
+      ctx.moveTo(21, 0);
+      ctx.lineTo(21 + Math.cos(a) * 5, Math.sin(a) * 5);
+      ctx.stroke();
+    }
+
+    const crankX = 21 + Math.cos(obj.rotation) * 7.5;
+    const crankY = Math.sin(obj.rotation) * 7.5;
     ctx.strokeStyle = p.brassLight;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(21, 0);
     ctx.lineTo(crankX, crankY);
     ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(crankX, crankY, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Visible directional arc arrow around the flywheel when rotating or interacted with
+    if (speed > 0.25 || obj.hovered || obj.selected) {
+      const dir = (speed > 0.25 ? obj.angularVelocity : obj.direction) >= 0 ? 1 : -1;
+      const arcColor = dir > 0 ? p.prismCore : '#ff9b6a';
+      const arcRadius = 11;
+      const startA = dir > 0 ? -Math.PI * 0.75 : Math.PI * 0.75;
+      const endA = dir > 0 ? Math.PI * 0.2 : -Math.PI * 0.2;
+
+      ctx.strokeStyle = arcColor;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(21, 0, arcRadius, startA, endA, dir < 0);
+      ctx.stroke();
+
+      // Arrowhead at endA
+      const tipX = 21 + Math.cos(endA) * arcRadius;
+      const tipY = Math.sin(endA) * arcRadius;
+      const tangent = endA + (dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
+      ctx.fillStyle = arcColor;
+      ctx.beginPath();
+      ctx.moveTo(tipX, tipY);
+      ctx.lineTo(
+        tipX - Math.cos(tangent - 0.5) * 5,
+        tipY - Math.sin(tangent - 0.5) * 5
+      );
+      ctx.lineTo(
+        tipX - Math.cos(tangent + 0.5) * 5,
+        tipY - Math.sin(tangent + 0.5) * 5
+      );
+      ctx.closePath();
+      ctx.fill();
+    }
 
     ctx.restore();
     ctx.restore();
@@ -1333,8 +1467,12 @@ export class Renderer {
     ctx.save();
     ctx.font = '13px system-ui, sans-serif';
     ctx.textAlign = 'left';
-    let text = 'Aim Beam: Mouse or W/S  •  Click Objects or Mounts  •  ESC: Menu';
-    if (game.selectedObject) {
+    let text = 'Beam: Mouse/W/S  •  Screw: A/D, Drag or Wheel  •  ESC: Menu';
+    if (game.selectedObject?.type === OBJECT_TYPES.ARCHIMEDES_SCREW) {
+      const v = game.selectedObject.angularVelocity;
+      const dirLabel = Math.abs(v) > 0.25 ? (v >= 0 ? 'FWD ↻' : 'REV ↺') : 'IDLE';
+      text = `${game.selectedObject.label} [${dirLabel}]  •  A/D, Drag or Wheel: Rotate  •  R: Reverse`;
+    } else if (game.selectedObject) {
       const stateLabel = game.selectedObject.active ? 'Active' : 'Idle';
       text = `${game.selectedObject.label} (${stateLabel})  •  Click to Toggle  •  ESC: Menu`;
     } else if (game.selectedSlot) {
