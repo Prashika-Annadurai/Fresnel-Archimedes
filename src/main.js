@@ -1,5 +1,6 @@
 import { AssetManager } from './assets.js';
 import { InputManager } from './input.js';
+import { SoundManager } from './audio.js';
 import { Game } from './game.js';
 import { Renderer } from './renderer.js';
 
@@ -24,10 +25,12 @@ async function bootstrap() {
   await assets.loadAll();
 
   const input = new InputManager(canvas);
+  const sound = new SoundManager();
   const game = new Game({
     width: CANVAS_WIDTH,
     height: CANVAS_HEIGHT,
     assets,
+    sound,
   });
   const renderer = new Renderer(ctx, {
     width: CANVAS_WIDTH,

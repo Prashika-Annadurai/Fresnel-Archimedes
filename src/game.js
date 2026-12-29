@@ -96,10 +96,11 @@ export const LEVEL_CONFIGS = [
 ];
 
 export class Game {
-  constructor({ width, height, assets }) {
+  constructor({ width, height, assets, sound = null }) {
     this.width = width;
     this.height = height;
     this.assets = assets;
+    this.sound = sound;
 
     this.state = GAME_STATES.START;
     this.time = 0;
@@ -348,6 +349,14 @@ export class Game {
       hovered: false,
     };
 
+    this.muteButton = {
+      x: width - 114,
+      y: height - 44,
+      width: 96,
+      height: 30,
+      hovered: false,
+    };
+
     this.stars = this._createStars(60);
     this.clouds = this._createClouds(5);
     this.smokePuffs = this._createSmokePuffs(6);
@@ -394,6 +403,25 @@ export class Game {
   update(dt, input) {
     this.time += dt;
 
+    // Unlock Web Audio on first user interaction & handle global mute/unmute
+    if (input.wasMouseClicked() || input.keysPressed.size > 0) {
+      this.sound?.unlock();
+    }
+
+    const mouse = input.getMousePos();
+    const mBtn = this.muteButton;
+    mBtn.hovered =
+      mouse.x >= mBtn.x &&
+      mouse.x <= mBtn.x + mBtn.width &&
+      mouse.y >= mBtn.y &&
+      mouse.y <= mBtn.y + mBtn.height;
+
+    const muteToggled =
+      (mBtn.hovered && input.wasMouseClicked()) || input.wasKeyPressed('KeyM');
+    if (muteToggled) {
+      this.sound?.toggleMute();
+    }
+
     for (const cloud of this.clouds) {
       cloud.x += cloud.speed * dt;
       if (cloud.x - 140 > this.width) {
@@ -432,6 +460,21 @@ export class Game {
     this._updateWindAndTokens(dt);
     this._resolveObjectPairCollisions();
     this._updateWaterEffects(dt);
+
+    // Update continuous wind & screw-pump audio
+    let maxPumpSpeed = 0;
+    if (this.state === GAME_STATES.PLAYING) {
+      for (const obj of this.objects) {
+        if (obj.type === OBJECT_TYPES.ARCHIMEDES_SCREW) {
+          maxPumpSpeed = Math.max(maxPumpSpeed, Math.abs(obj.angularVelocity));
+        }
+      }
+    }
+    const windRatio = Math.min(
+      1,
+      this.wind.strength / Math.max(1, this.wind.maxStrength)
+    );
+    this.sound?.updateContinuous({ windRatio, maxPumpSpeed });
 
     this._updateTransition(dt);
 
@@ -1276,6 +1319,7 @@ export class Game {
           this.archimedesAssembly.transferCount += 1;
           this.archimedesAssembly.transferFlash = 1.0;
           this._spawnWaterSplash(p2.x, p2.y, 10, true, 'TRANSFER!');
+          this.sound?.playTransferChime();
         } else if (obj.transferProgress <= 0 && step < 0) {
           this._recordFailedTransfer(obj, fromScrew, p0.x, p0.y);
         }
@@ -1296,6 +1340,7 @@ export class Game {
           const added = this._collectWaterIntoCistern(cistern, obj.volume ?? 100);
           const label = added > 0 ? `+${added}L` : 'FULL';
           this._spawnWaterSplash(endX, cistern.y + 2, 12, true, label);
+          this.sound?.playWaterSplash(1.0);
 
           if (obj.id === 'parcel-shoal') {
             obj.screwId = 'screw-shoal';
@@ -1600,6 +1645,7 @@ export class Game {
         if (obj.y >= 508) {
           this.lostTokens += 1;
           this._spawnWaterSplash(obj.x, 504, 10, true, 'TOKEN LOST!');
+          this.sound?.playWaterSplash(0.85);
           obj.respawnTimer = 2.6;
           if (this.lostTokens >= this.maxLostTokens) {
             this._triggerGameOver(

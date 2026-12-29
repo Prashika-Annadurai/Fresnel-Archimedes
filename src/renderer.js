@@ -51,6 +51,7 @@ export class Renderer {
       this._drawCisternProgressPanel(game);
     }
 
+    this._drawSoundControl(game);
     this._drawTransitionOverlay(game);
   }
 
@@ -1703,6 +1704,32 @@ export class Renderer {
     if (line) {
       ctx.fillText(line, centerX, y);
     }
+  }
+
+  _drawSoundControl(game) {
+    const ctx = this.ctx;
+    const p = this.palette;
+    const btn = game.muteButton;
+    const muted = game.sound?.isMuted() ?? false;
+
+    ctx.save();
+    ctx.fillStyle = btn.hovered ? 'rgba(18, 38, 64, 0.92)' : p.uiPanel;
+    ctx.strokeStyle = btn.hovered
+      ? p.uiAccent
+      : muted
+        ? 'rgba(255, 123, 107, 0.55)'
+        : p.uiBorder;
+    ctx.lineWidth = 1.2;
+    this._roundRect(ctx, btn.x, btn.y, btn.width, btn.height, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = '600 11px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = muted ? '#ff9b7a' : p.uiText;
+    const label = muted ? '🔇 MUTED' : '🔊 SOUND';
+    ctx.fillText(label, btn.x + btn.width / 2, btn.y + 19);
+    ctx.restore();
   }
 
   _drawTransitionOverlay(game) {
