@@ -19,6 +19,10 @@ export const LEVEL_CONFIGS = [
     layoutVariant: 'standard',
     drainRate: 0,
     timeLimit: 0,
+    pumpSpeedMultiplier: 1.0,
+    windMaxStrength: 34,
+    fogCount: 1,
+    fogSlow: 0.72,
     intro: 'Begin the evening watch. Rotate the Archimedes screw-pumps to lift coastal water into the upper cisterns.',
     objectiveText: 'Fill upper cisterns to 400 L',
     targetVolume: 400,
@@ -29,23 +33,31 @@ export const LEVEL_CONFIGS = [
     number: 2,
     title: 'Rising Tide',
     layoutVariant: 'extended',
-    drainRate: 2.5,
+    drainRate: 1.8,
     timeLimit: 0,
-    intro: 'New reef & cliff-ledge pump nodes are online! Chain water across all 4 screw nodes while the beacon boiler draws 2.5 L/s.',
+    pumpSpeedMultiplier: 1.06,
+    windMaxStrength: 42,
+    fogCount: 2,
+    fogSlow: 0.64,
+    intro: 'New reef & cliff-ledge pump nodes are online! Chain water across all 4 screw nodes while the beacon boiler draws 1.8 L/s.',
     objectiveText: 'Fill upper cisterns to 550 L',
     targetVolume: 550,
-    initialWestVolume: 100,
-    initialEastVolume: 50,
+    initialWestVolume: 110,
+    initialEastVolume: 60,
   },
   {
     number: 3,
     title: 'Fresnel Surge',
     layoutVariant: 'level3',
-    drainRate: 3.5,
-    timeLimit: 95,
-    intro: 'Dual transfer paths! Route reef water via the Upper Aqueduct or Lower Jetty to beat the 95s watch timer.',
-    objectiveText: 'Fill upper cisterns to 700 L in 95s',
-    targetVolume: 700,
+    drainRate: 2.8,
+    timeLimit: 100,
+    pumpSpeedMultiplier: 1.12,
+    windMaxStrength: 48,
+    fogCount: 2,
+    fogSlow: 0.58,
+    intro: 'Dual transfer paths! Route reef water via the Upper Aqueduct or Lower Jetty to beat the 100s watch timer.',
+    objectiveText: 'Fill upper cisterns to 680 L in 100s',
+    targetVolume: 680,
     initialWestVolume: 100,
     initialEastVolume: 60,
   },
@@ -53,25 +65,33 @@ export const LEVEL_CONFIGS = [
     number: 4,
     title: 'Gale Watch',
     layoutVariant: 'level4',
-    drainRate: 5.2,
-    timeLimit: 105,
+    drainRate: 3.8,
+    timeLimit: 110,
+    pumpSpeedMultiplier: 1.18,
+    windMaxStrength: 54,
+    fogCount: 3,
+    fogSlow: 0.54,
     intro: 'Interconnected assemblies! Reef & Jetty share an assist belt, while Cliff-Ledge & Aqueduct are inverse-geared. Coordinate both chains!',
-    objectiveText: 'Fill upper cisterns to 820 L in 105s',
-    targetVolume: 820,
-    initialWestVolume: 70,
-    initialEastVolume: 50,
+    objectiveText: 'Fill upper cisterns to 780 L in 110s',
+    targetVolume: 780,
+    initialWestVolume: 80,
+    initialEastVolume: 60,
   },
   {
     number: 5,
     title: 'Grand Reservoir',
     layoutVariant: 'level5',
-    drainRate: 6.5,
-    timeLimit: 115,
+    drainRate: 4.8,
+    timeLimit: 120,
+    pumpSpeedMultiplier: 1.25,
+    windMaxStrength: 60,
+    fogCount: 4,
+    fogSlow: 0.5,
     intro: 'Final watch! Combine all 6 screw nodes against dense sea-fog, fierce gusts, and storm sluice gates (click or shine beam to open).',
-    objectiveText: 'Fill upper cisterns to 900 L in 115s',
+    objectiveText: 'Fill upper cisterns to 900 L in 120s',
     targetVolume: 900,
-    initialWestVolume: 40,
-    initialEastVolume: 40,
+    initialWestVolume: 60,
+    initialEastVolume: 60,
   },
 ];
 
@@ -242,7 +262,7 @@ export class Game {
       streaks: this._createWindStreaks(22),
     };
 
-    this.fogBands = this._createFogBands(3);
+    this.fogBands = this._createFogBands(LEVEL_CONFIGS[0].fogCount, LEVEL_CONFIGS[0].fogSlow);
     this.transferObstacles = [];
 
     this.unlockedLevel = this._loadUnlockedLevel();
@@ -255,6 +275,7 @@ export class Game {
       drainRate: LEVEL_CONFIGS[0].drainRate,
       timeLimit: LEVEL_CONFIGS[0].timeLimit,
       timeRemaining: LEVEL_CONFIGS[0].timeLimit,
+      pumpSpeedMultiplier: LEVEL_CONFIGS[0].pumpSpeedMultiplier,
       intro: LEVEL_CONFIGS[0].intro,
       objectiveText: LEVEL_CONFIGS[0].objectiveText,
       targetVolume: LEVEL_CONFIGS[0].targetVolume,
@@ -381,13 +402,14 @@ export class Game {
     }
 
     // Update animated interactive objects (smooth screw-pump rotation & flow)
+    const speedMult = this.level.pumpSpeedMultiplier ?? 1;
     for (const obj of this.objects) {
       if (obj.type === OBJECT_TYPES.ARCHIMEDES_SCREW) {
         if (this.state === GAME_STATES.START && obj.active) {
-          const targetVel = obj.direction * obj.pumpRate * 2.2;
+          const targetVel = obj.direction * obj.pumpRate * 2.2 * speedMult;
           obj.angularVelocity += (targetVel - obj.angularVelocity) * Math.min(1, 6 * dt);
         } else if (this.draggedScrew?.id !== obj.id) {
-          const targetVel = obj.active ? obj.direction * obj.pumpRate * 2.2 : 0;
+          const targetVel = obj.active ? obj.direction * obj.pumpRate * 2.2 * speedMult : 0;
           const damping = 1 - Math.exp(-5.5 * dt);
           obj.angularVelocity += (targetVel - obj.angularVelocity) * damping;
         }
@@ -615,6 +637,7 @@ export class Game {
       drainRate: cfg.drainRate,
       timeLimit: cfg.timeLimit,
       timeRemaining: cfg.timeLimit,
+      pumpSpeedMultiplier: cfg.pumpSpeedMultiplier,
       intro: cfg.intro,
       objectiveText: cfg.objectiveText,
       targetVolume: cfg.targetVolume,
@@ -622,6 +645,8 @@ export class Game {
     };
 
     this.environment.platforms = this._buildPlatforms(cfg.layoutVariant);
+    this.wind.maxStrength = cfg.windMaxStrength;
+    this.fogBands = this._createFogBands(cfg.fogCount, cfg.fogSlow);
 
     if (cfg.layoutVariant === 'level5') {
       this.archimedesAssembly.links = [
@@ -632,14 +657,12 @@ export class Game {
         { from: 'screw-aqueduct', to: 'screw-cistern' },
       ];
       this.archimedesAssembly.gearCouplings = [
-        { a: 'screw-reef', b: 'screw-jetty', ratio: 0.6, kind: 'assist' },
-        { a: 'screw-mid', b: 'screw-aqueduct', ratio: -0.75, kind: 'inverse' },
-        { a: 'screw-shoal', b: 'screw-cistern', ratio: -0.55, kind: 'inverse' },
+        { a: 'screw-reef', b: 'screw-jetty', ratio: 0.65, kind: 'assist' },
+        { a: 'screw-mid', b: 'screw-aqueduct', ratio: -0.65, kind: 'inverse' },
+        { a: 'screw-shoal', b: 'screw-cistern', ratio: -0.5, kind: 'inverse' },
       ];
-      this.wind.maxStrength = 68;
       this.wind.gustDuration = 3.8;
-      this.wind.cooldown = 4.2;
-      this.fogBands = this._createFogBands(4);
+      this.wind.cooldown = 4.6;
       this.transferObstacles = [
         {
           id: 'sluice-aqueduct',
@@ -651,7 +674,7 @@ export class Game {
           radius: 16,
           open: false,
           openTimer: 0,
-          recloseDuration: 11,
+          recloseDuration: 14,
           hovered: false,
         },
         {
@@ -663,8 +686,8 @@ export class Game {
           y: 368,
           radius: 16,
           open: true,
-          openTimer: 6,
-          recloseDuration: 11,
+          openTimer: 8,
+          recloseDuration: 14,
           hovered: false,
         },
       ];
@@ -680,10 +703,8 @@ export class Game {
         { a: 'screw-reef', b: 'screw-jetty', ratio: 0.65, kind: 'assist' },
         { a: 'screw-mid', b: 'screw-aqueduct', ratio: -0.65, kind: 'inverse' },
       ];
-      this.wind.maxStrength = 58;
       this.wind.gustDuration = 3.4;
       this.wind.cooldown = 5.5;
-      this.fogBands = this._createFogBands(3);
       this.transferObstacles = [];
     } else if (cfg.layoutVariant === 'level3') {
       this.archimedesAssembly.links = [
@@ -694,10 +715,8 @@ export class Game {
         { from: 'screw-jetty', to: 'screw-cistern' },
       ];
       this.archimedesAssembly.gearCouplings = [];
-      this.wind.maxStrength = 46;
       this.wind.gustDuration = 3.4;
       this.wind.cooldown = 5.5;
-      this.fogBands = this._createFogBands(3);
       this.transferObstacles = [];
     } else if (cfg.layoutVariant === 'extended') {
       this.archimedesAssembly.links = [
@@ -706,18 +725,14 @@ export class Game {
         { from: 'screw-jetty', to: 'screw-cistern' },
       ];
       this.archimedesAssembly.gearCouplings = [];
-      this.wind.maxStrength = 46;
       this.wind.gustDuration = 3.4;
       this.wind.cooldown = 5.5;
-      this.fogBands = this._createFogBands(3);
       this.transferObstacles = [];
     } else {
       this.archimedesAssembly.links = [{ from: 'screw-jetty', to: 'screw-cistern' }];
       this.archimedesAssembly.gearCouplings = [];
-      this.wind.maxStrength = 42;
       this.wind.gustDuration = 3.4;
-      this.wind.cooldown = 5.5;
-      this.fogBands = this._createFogBands(3);
+      this.wind.cooldown = 6.0;
       this.transferObstacles = [];
     }
 
@@ -751,7 +766,7 @@ export class Game {
       streaks: this._createWindStreaks(22),
     };
 
-    this.fogBands = this._createFogBands(3);
+    this.fogBands = this._createFogBands(LEVEL_CONFIGS[0].fogCount, LEVEL_CONFIGS[0].fogSlow);
     this.transferObstacles = [];
     this.archimedesAssembly.transferCount = 0;
     this.archimedesAssembly.transferFlash = 0;
@@ -1175,7 +1190,7 @@ export class Game {
           obj.y += (dy / dist) * speed * dt;
         }
       } else if (obj.transportState === 'lifting') {
-        obj.liftProgress += vel * 0.09 * fogFactor * dt;
+        obj.liftProgress += vel * 0.105 * fogFactor * dt;
 
         if (obj.liftProgress <= 0) {
           const prevLink = links.find((l) => l.to === screw.id);
@@ -1403,7 +1418,7 @@ export class Game {
     }
   }
 
-  _createFogBands(count) {
+  _createFogBands(count, fogSlow = 0.55) {
     return [
       {
         x: 110,
@@ -1411,7 +1426,7 @@ export class Game {
         width: 260,
         height: 58,
         speed: 18,
-        refractionSlow: 0.48,
+        refractionSlow: fogSlow,
         phase: 0.3,
       },
       {
@@ -1420,7 +1435,7 @@ export class Game {
         width: 300,
         height: 66,
         speed: -14,
-        refractionSlow: 0.42,
+        refractionSlow: fogSlow,
         phase: 1.9,
       },
       {
@@ -1429,7 +1444,7 @@ export class Game {
         width: 280,
         height: 62,
         speed: 22,
-        refractionSlow: 0.44,
+        refractionSlow: fogSlow,
         phase: 3.1,
       },
       {
@@ -1438,7 +1453,7 @@ export class Game {
         width: 270,
         height: 60,
         speed: -19,
-        refractionSlow: 0.38,
+        refractionSlow: fogSlow,
         phase: 4.5,
       },
     ].slice(0, count);
