@@ -385,6 +385,7 @@ export class Game {
     this._updateFogBands(dt);
     this._updateWaterParcelTransport(dt);
     this._updateWindAndTokens(dt);
+    this._resolveObjectPairCollisions();
     this._updateWaterEffects(dt);
 
     this._updateTransition(dt);
@@ -959,6 +960,8 @@ export class Game {
 
       const { intakeX, intakeY, outletX, outletY } = this.getScrewEndpoints(screw);
       const vel = screw.angularVelocity;
+      const prevX = obj.x;
+      const prevY = obj.y;
 
       if (obj.transportState === 'resting') {
         obj.x += (obj.homeX - obj.x) * Math.min(1, 6 * dt);
@@ -1080,6 +1083,14 @@ export class Game {
           obj.x = obj.homeX;
           obj.y = obj.homeY;
         }
+      }
+
+      // Enforce solid-surface & platform collisions for resting/intake parcels
+      if (obj.transportState === 'resting' || obj.transportState === 'intake') {
+        this._resolveSolidCollisions(obj, prevX, prevY, { checkPlatforms: true });
+      } else {
+        // Keep guided parcels within canvas bounds and clear of solid lodge/cliff interiors
+        this._resolveSolidCollisions(obj, prevX, prevY, { checkPlatforms: false });
       }
     }
 
@@ -1284,13 +1295,14 @@ export class Game {
     if (this.state !== GAME_STATES.PLAYING) return;
 
     const platformsById = new Map(this.environment.platforms.map((p) => [p.id, p]));
+    const safeDt = Math.min(dt, 0.05);
 
     for (const obj of this.objects) {
       if (obj.type !== OBJECT_TYPES.LIGHTWEIGHT_TOKEN) continue;
 
       if (obj.fallen) {
         if (obj.respawnTimer > 0) {
-          obj.respawnTimer -= dt;
+          obj.respawnTimer -= safeDt;
           if (obj.respawnTimer <= 0) {
             obj.fallen = false;
             obj.x = obj.homeX;
@@ -1301,9 +1313,21 @@ export class Game {
           continue;
         }
 
-        obj.vy += 340 * dt;
-        obj.x += obj.vx * dt;
-        obj.y += obj.vy * dt;
+        const prevX = obj.x;
+        const prevY = obj.y;
+        obj.vy = Math.min(420, obj.vy + 340 * safeDt);
+        obj.x += obj.vx * safeDt;
+        obj.y += obj.vy * safeDt;
+
+        // Prevent falling tokens from passing through lower solid platforms or cliffs
+        const hit = this._resolveSolidCollisions(obj, prevX, prevY, { checkPlatforms: true });
+        if (hit.landedPlatform) {
+          obj.fallen = false;
+          obj.platformId = hit.landedPlatform.id;
+          obj.vy = 0;
+          obj.vx *= 0.4;
+          continue;
+        }
 
         if (obj.y >= 508) {
           this._spawnWaterSplash(obj.x, 504, 10, true, 'TOKEN LOST!');
@@ -1314,41 +1338,217 @@ export class Game {
 
       // Anchored tokens (active = true) resist wind gusts
       if (obj.active) {
-        obj.vx *= Math.exp(-8 * dt);
+        obj.vx *= Math.exp(-8 * safeDt);
+        this._resolveSolidCollisions(obj, obj.x, obj.y, { checkPlatforms: true });
         continue;
       }
 
+      const prevX = obj.x;
+      const prevY = obj.y;
+
       if (w.strength > 4) {
-        obj.vx += w.direction * (w.strength / Math.max(0.3, obj.mass)) * 0.45 * dt;
+        obj.vx += w.direction * (w.strength / Math.max(0.3, obj.mass)) * 0.45 * safeDt;
       } else {
-        obj.vx *= Math.exp(-3.5 * dt);
+        obj.vx *= Math.exp(-3.5 * safeDt);
       }
 
-      obj.x += obj.vx * dt;
+      obj.vx = Math.max(-180, Math.min(180, obj.vx));
+      obj.x += obj.vx * safeDt;
 
       const plat = platformsById.get(obj.platformId);
-      if (!plat) continue;
+      if (plat) {
+        const leftEdge = plat.x + 8;
+        const rightEdge = plat.x + plat.width - 8;
 
-      const leftEdge = plat.x + 8;
-      const rightEdge = plat.x + plat.width - 8;
-
-      if (obj.x <= leftEdge) {
-        if (plat.guardedLeft) {
-          obj.x = leftEdge;
-          obj.vx = 0;
-        } else {
-          obj.fallen = true;
-          obj.vy = 15;
-          obj.vx = Math.min(-24, obj.vx);
+        if (obj.x <= leftEdge) {
+          if (plat.guardedLeft) {
+            obj.x = leftEdge;
+            obj.vx = 0;
+          } else {
+            obj.fallen = true;
+            obj.vy = 15;
+            obj.vx = Math.min(-24, obj.vx);
+          }
+        } else if (obj.x >= rightEdge) {
+          if (plat.guardedRight) {
+            obj.x = rightEdge;
+            obj.vx = 0;
+          } else {
+            obj.fallen = true;
+            obj.vy = 15;
+            obj.vx = Math.max(24, obj.vx);
+          }
         }
-      } else if (obj.x >= rightEdge) {
-        if (plat.guardedRight) {
-          obj.x = rightEdge;
-          obj.vx = 0;
+      }
+
+      this._resolveSolidCollisions(obj, prevX, prevY, { checkPlatforms: true });
+    }
+  }
+
+  getSolidSurfaces() {
+    const surfaces = [];
+
+    // 1. Platforms & guardrails
+    for (const plat of this.environment.platforms) {
+      surfaces.push({
+        id: plat.id,
+        x: plat.x,
+        y: plat.y,
+        width: plat.width,
+        height: plat.height,
+        kind: 'platform',
+      });
+
+      if (plat.guardedLeft) {
+        surfaces.push({
+          id: `${plat.id}-rail-left`,
+          x: plat.x,
+          y: plat.y - 16,
+          width: 6,
+          height: 16,
+          kind: 'ledge-rail',
+        });
+      }
+      if (plat.guardedRight) {
+        surfaces.push({
+          id: `${plat.id}-rail-right`,
+          x: plat.x + plat.width - 6,
+          y: plat.y - 16,
+          width: 6,
+          height: 16,
+          kind: 'ledge-rail',
+        });
+      }
+    }
+
+    // 2. Solid lodges (Keeper's Lodge & Boathouse)
+    for (const lodge of this.environment.lodges) {
+      surfaces.push({
+        id: lodge.id,
+        x: lodge.x,
+        y: lodge.y,
+        width: lodge.width,
+        height: lodge.height,
+        kind: 'lodge',
+      });
+    }
+
+    // 3. Solid lighthouse tower base
+    surfaces.push({
+      id: 'lighthouse-solid',
+      x: this.lighthouse.baseX - 30,
+      y: this.lighthouse.lanternY + 26,
+      width: 60,
+      height: this.lighthouse.baseY - (this.lighthouse.lanternY + 26),
+      kind: 'lighthouse',
+    });
+
+    // 4. Solid cliff blocks (upper western bluff & main headland)
+    surfaces.push(
+      { id: 'cliff-upper-bluff', x: 0, y: 310, width: 138, height: 290, kind: 'cliff' },
+      { id: 'cliff-headland', x: 138, y: 392, width: 228, height: 208, kind: 'cliff' }
+    );
+
+    return surfaces;
+  }
+
+  _resolveSolidCollisions(obj, prevX, prevY, { checkPlatforms = true } = {}) {
+    const halfW = obj.width * 0.5;
+    const h = obj.height;
+    let landedPlatform = null;
+
+    // Clamp to canvas bounds
+    obj.x = Math.max(halfW, Math.min(this.width - halfW, obj.x));
+    obj.y = Math.max(h, Math.min(this.height, obj.y));
+
+    const surfaces = this.getSolidSurfaces();
+
+    for (const s of surfaces) {
+      if (!checkPlatforms && s.kind === 'platform') continue;
+      // Guided parcels pass smoothly by the lighthouse & cliff edges when lifting/delivering
+      if (!checkPlatforms && (s.kind === 'lighthouse' || s.kind === 'cliff')) continue;
+
+      const objLeft = obj.x - halfW;
+      const objRight = obj.x + halfW;
+      const objTop = obj.y - h;
+      const objBottom = obj.y;
+
+      const sRight = s.x + s.width;
+      const sBottom = s.y + s.height;
+
+      const overlaps =
+        objRight > s.x &&
+        objLeft < sRight &&
+        objBottom > s.y &&
+        objTop < sBottom;
+
+      if (!overlaps) continue;
+
+      // Top landing on platform or solid surface
+      if (prevY <= s.y + 6 && objBottom >= s.y && (obj.vy ?? 0) >= 0) {
+        obj.y = s.y;
+        if (typeof obj.vy === 'number') obj.vy = 0;
+        if (s.kind === 'platform') {
+          landedPlatform = s;
+        }
+        continue;
+      }
+
+      // Compute minimum horizontal vs vertical push-out
+      const pushLeft = objRight - s.x;
+      const pushRight = sRight - objLeft;
+      const pushUp = objBottom - s.y;
+      const pushDown = sBottom - objTop;
+
+      const minH = Math.min(pushLeft, pushRight);
+      const minV = Math.min(pushUp, pushDown);
+
+      if (minH < minV) {
+        if (pushLeft < pushRight) {
+          obj.x = s.x - halfW;
         } else {
-          obj.fallen = true;
-          obj.vy = 15;
-          obj.vx = Math.max(24, obj.vx);
+          obj.x = sRight + halfW;
+        }
+        if (typeof obj.vx === 'number') obj.vx = 0;
+      } else {
+        if (pushUp < pushDown) {
+          obj.y = s.y;
+          if (typeof obj.vy === 'number') obj.vy = 0;
+        } else {
+          obj.y = sBottom + h;
+          if (typeof obj.vy === 'number') obj.vy = 0;
+        }
+      }
+    }
+
+    return { landedPlatform };
+  }
+
+  _resolveObjectPairCollisions() {
+    const dynamic = this.objects.filter(
+      (o) =>
+        (o.type === OBJECT_TYPES.WATER_PARCEL && o.transportState === 'resting') ||
+        (o.type === OBJECT_TYPES.LIGHTWEIGHT_TOKEN && !o.fallen)
+    );
+
+    for (let i = 0; i < dynamic.length; i++) {
+      for (let j = i + 1; j < dynamic.length; j++) {
+        const a = dynamic[i];
+        const b = dynamic[j];
+        if (Math.abs(a.y - b.y) > 12) continue;
+
+        const minSep = (a.width + b.width) * 0.5 + 2;
+        const dx = b.x - a.x;
+        const absDx = Math.abs(dx);
+        if (absDx < minSep) {
+          const push = (minSep - absDx) * 0.5;
+          const dir = dx >= 0 ? 1 : -1;
+          if (!a.active && a.type === OBJECT_TYPES.LIGHTWEIGHT_TOKEN) {
+            a.x -= dir * push;
+          }
+          if (!b.active && b.type === OBJECT_TYPES.LIGHTWEIGHT_TOKEN) {
+            b.x += dir * push;
+          }
         }
       }
     }
