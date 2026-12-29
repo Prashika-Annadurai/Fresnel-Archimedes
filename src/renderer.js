@@ -34,6 +34,7 @@ export class Renderer {
     this._drawWaterTransportPaths(game);
     this._drawGameObjects(game);
     this._drawWaterEffects(game);
+    this._drawSeaFogBands(game);
     this._drawWindEffects(game);
 
     if (game.state === GAME_STATES.START) {
@@ -922,6 +923,60 @@ export class Renderer {
     }
   }
 
+  _drawSeaFogBands(game) {
+    const ctx = this.ctx;
+    const p = this.palette;
+
+    for (const band of game.fogBands) {
+      const { x, y, width, height, phase } = band;
+      const cy = y + height * 0.5;
+      const shimmer = 0.75 + 0.25 * Math.sin(game.time * 2.1 + phase);
+
+      ctx.save();
+      // Feathered horizontal sea-fog body
+      const fogGrad = ctx.createLinearGradient(x, y, x + width, y);
+      fogGrad.addColorStop(0, 'rgba(170, 212, 238, 0)');
+      fogGrad.addColorStop(0.22, `rgba(170, 212, 238, ${(0.18 * shimmer).toFixed(2)})`);
+      fogGrad.addColorStop(0.5, `rgba(195, 232, 252, ${(0.24 * shimmer).toFixed(2)})`);
+      fogGrad.addColorStop(0.78, `rgba(170, 212, 238, ${(0.18 * shimmer).toFixed(2)})`);
+      fogGrad.addColorStop(1, 'rgba(170, 212, 238, 0)');
+
+      ctx.fillStyle = fogGrad;
+      ctx.beginPath();
+      ctx.ellipse(x + width * 0.5, cy, width * 0.5, height * 0.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Animated prismatic refraction ribbons inside the fog band
+      for (let r = 0; r < 3; r++) {
+        const ry = y + height * (0.28 + r * 0.22);
+        const wave = Math.sin(game.time * 2.5 + phase + r * 1.4) * 4;
+        ctx.strokeStyle =
+          r === 1
+            ? `rgba(168, 242, 255, ${(0.28 * shimmer).toFixed(2)})`
+            : `rgba(255, 232, 175, ${(0.18 * shimmer).toFixed(2)})`;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(x + 28, ry);
+        ctx.quadraticCurveTo(x + width * 0.5, ry + wave, x + width - 28, ry - wave * 0.5);
+        ctx.stroke();
+      }
+
+      // Extra soft light scatter when fog band drifts across the lighthouse tower
+      const lhX = game.lighthouse.baseX;
+      if (x < lhX + 45 && x + width > lhX - 45) {
+        const scatter = ctx.createRadialGradient(lhX, cy, 4, lhX, cy, 54);
+        scatter.addColorStop(0, `rgba(255, 236, 179, ${(0.18 * shimmer).toFixed(2)})`);
+        scatter.addColorStop(1, 'rgba(255, 236, 179, 0)');
+        ctx.fillStyle = scatter;
+        ctx.beginPath();
+        ctx.arc(lhX, cy, 54, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+  }
+
   _drawWindEffects(game) {
     const w = game.wind;
     if (w.strength < 2) return;
@@ -967,6 +1022,15 @@ export class Renderer {
 
       if (obj.type === OBJECT_TYPES.WATER_PARCEL) {
         this._drawWaterParcel(obj, game.time);
+        if (obj.inFog) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(168, 242, 255, 0.72)';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(obj.x, obj.y - obj.height / 2, obj.width * 0.65, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
       } else if (obj.type === OBJECT_TYPES.LIGHTWEIGHT_TOKEN) {
         this._drawLightweightToken(obj, game.time);
       } else if (obj.type === OBJECT_TYPES.BEACON_PRISM) {
@@ -1002,6 +1066,8 @@ export class Renderer {
             }
           } else if (obj.type === OBJECT_TYPES.LIGHTWEIGHT_TOKEN) {
             status = obj.active ? 'ANCHORED' : 'LOOSE';
+          } else if (obj.type === OBJECT_TYPES.WATER_PARCEL && obj.inFog) {
+            status = 'REFRACTED';
           }
           const label = `${obj.label} [${status}]`;
           const labelW = ctx.measureText(label).width + 16;

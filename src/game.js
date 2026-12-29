@@ -236,6 +236,8 @@ export class Game {
       streaks: this._createWindStreaks(22),
     };
 
+    this.fogBands = this._createFogBands(3);
+
     this.unlockedLevel = this._loadUnlockedLevel();
     this.selectedStartLevel = 1;
 
@@ -380,6 +382,7 @@ export class Game {
       }
     }
 
+    this._updateFogBands(dt);
     this._updateWaterParcelTransport(dt);
     this._updateWindAndTokens(dt);
     this._updateWaterEffects(dt);
@@ -604,6 +607,8 @@ export class Game {
       gustCount: 0,
       streaks: this._createWindStreaks(22),
     };
+
+    this.fogBands = this._createFogBands(3);
     this.archimedesAssembly.transferCount = 0;
     this.archimedesAssembly.transferFlash = 0;
     this.archimedesAssembly.activeTransfer = false;
@@ -948,6 +953,10 @@ export class Game {
       const cistern = cisternsById.get(obj.targetCisternId);
       if (!screw || !cistern) continue;
 
+      const fogBand = this.getFogBandAt(obj.x, obj.y - 12);
+      obj.inFog = Boolean(fogBand);
+      const fogFactor = fogBand ? fogBand.refractionSlow : 1;
+
       const { intakeX, intakeY, outletX, outletY } = this.getScrewEndpoints(screw);
       const vel = screw.angularVelocity;
 
@@ -962,7 +971,7 @@ export class Game {
           obj.transportState = 'resting';
           continue;
         }
-        const speed = 42 + Math.max(0, vel) * 14;
+        const speed = (42 + Math.max(0, vel) * 14) * fogFactor;
         const dx = intakeX - obj.x;
         const dy = intakeY - obj.y;
         const dist = Math.hypot(dx, dy);
@@ -976,7 +985,7 @@ export class Game {
           obj.y += (dy / dist) * speed * dt;
         }
       } else if (obj.transportState === 'lifting') {
-        obj.liftProgress += vel * 0.09 * dt;
+        obj.liftProgress += vel * 0.09 * fogFactor * dt;
 
         if (obj.liftProgress <= 0) {
           const prevLink = links.find((l) => l.to === screw.id);
@@ -1004,7 +1013,8 @@ export class Game {
           }
         } else {
           const t = obj.liftProgress;
-          obj.x = intakeX + (outletX - intakeX) * t;
+          const wobble = fogBand ? Math.sin(this.time * 6 + obj.phase) * 2.2 : 0;
+          obj.x = intakeX + (outletX - intakeX) * t + wobble;
           obj.y = intakeY + (outletY - intakeY) * t;
         }
       } else if (obj.transportState === 'transferring') {
@@ -1016,12 +1026,13 @@ export class Game {
 
         const { p0, p1, p2 } = this.getAssemblyConduitPoints(fromScrew, toScrew);
         const netVel = fromScrew.angularVelocity * 0.6 + toScrew.angularVelocity * 0.4;
-        const step = (netVel >= 0 ? Math.max(1.6, netVel) : Math.min(-1.6, netVel)) * 0.12 * dt;
+        const step = (netVel >= 0 ? Math.max(1.6, netVel) : Math.min(-1.6, netVel)) * 0.12 * fogFactor * dt;
         obj.transferProgress = Math.max(0, Math.min(1, obj.transferProgress + step));
 
         const pos = this._evalQuadraticBezier(p0, p1, p2, obj.transferProgress);
+        const wobble = fogBand ? Math.sin(this.time * 5.5 + obj.phase) * 3 : 0;
         obj.x = pos.x;
-        obj.y = pos.y + 6;
+        obj.y = pos.y + 6 + wobble;
 
         if (obj.transferProgress >= 1) {
           obj.screwId = toScrew.id;
@@ -1039,7 +1050,7 @@ export class Game {
           this._spawnWaterSplash(p0.x, p0.y, 6, true, 'RETURNED');
         }
       } else if (obj.transportState === 'delivering') {
-        obj.deliveryProgress = Math.min(1, obj.deliveryProgress + dt * 0.85);
+        obj.deliveryProgress = Math.min(1, obj.deliveryProgress + dt * 0.85 * fogFactor);
         const t = obj.deliveryProgress;
         const endX = cistern.x + cistern.width / 2;
         const endY = cistern.y + 4;
@@ -1047,8 +1058,9 @@ export class Game {
         const ctrlY = Math.min(outletY, endY) - 65;
 
         const omt = 1 - t;
+        const wobble = fogBand ? Math.sin(this.time * 6 + obj.phase) * 2.5 : 0;
         obj.x = omt * omt * outletX + 2 * omt * t * ctrlX + t * t * endX;
-        obj.y = omt * omt * outletY + 2 * omt * t * ctrlY + t * t * endY;
+        obj.y = omt * omt * outletY + 2 * omt * t * ctrlY + t * t * endY + wobble;
 
         if (t >= 1) {
           const added = this._collectWaterIntoCistern(cistern, obj.volume ?? 100);
@@ -1170,6 +1182,64 @@ export class Game {
         maxLife: 1.1,
       });
     }
+  }
+
+  _createFogBands(count) {
+    return [
+      {
+        x: 110,
+        y: 230,
+        width: 260,
+        height: 58,
+        speed: 18,
+        refractionSlow: 0.52,
+        phase: 0.3,
+      },
+      {
+        x: 440,
+        y: 315,
+        width: 300,
+        height: 66,
+        speed: -14,
+        refractionSlow: 0.46,
+        phase: 1.9,
+      },
+      {
+        x: 240,
+        y: 392,
+        width: 280,
+        height: 62,
+        speed: 22,
+        refractionSlow: 0.48,
+        phase: 3.1,
+      },
+    ].slice(0, count);
+  }
+
+  _updateFogBands(dt) {
+    const windPush = this.wind.direction * this.wind.strength * 0.45;
+    for (const band of this.fogBands) {
+      band.x += (band.speed + windPush) * dt;
+      if (band.x > this.width + 60) {
+        band.x = -band.width - 40;
+      } else if (band.x + band.width < -60) {
+        band.x = this.width + 40;
+      }
+    }
+  }
+
+  getFogBandAt(x, y) {
+    for (const band of this.fogBands) {
+      if (
+        x >= band.x &&
+        x <= band.x + band.width &&
+        y >= band.y &&
+        y <= band.y + band.height
+      ) {
+        return band;
+      }
+    }
+    return null;
   }
 
   _createWindStreaks(count) {
