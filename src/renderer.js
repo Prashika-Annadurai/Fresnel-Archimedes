@@ -34,6 +34,7 @@ export class Renderer {
     this._drawWaterTransportPaths(game);
     this._drawGameObjects(game);
     this._drawWaterEffects(game);
+    this._drawWindEffects(game);
 
     if (game.state === GAME_STATES.START) {
       this._drawStartScreen(game);
@@ -492,6 +493,27 @@ export class Renderer {
         ctx.fillStyle = p.cliffLight;
         ctx.fillRect(plat.x + 2, plat.y + 4, plat.width - 4, plat.height - 5);
       }
+
+      // Guardrails on safe edges vs. hazard trim on unguarded dangerous ledges
+      if (plat.guardedLeft) {
+        ctx.fillStyle = p.timberDark;
+        ctx.fillRect(plat.x + 2, plat.y - 12, 3, 12);
+        ctx.fillStyle = p.timberLight;
+        ctx.fillRect(plat.x + 2, plat.y - 10, 14, 2.5);
+      } else {
+        ctx.fillStyle = 'rgba(220, 82, 65, 0.85)';
+        ctx.fillRect(plat.x, plat.y, 7, 3);
+      }
+
+      if (plat.guardedRight) {
+        ctx.fillStyle = p.timberDark;
+        ctx.fillRect(plat.x + plat.width - 5, plat.y - 12, 3, 12);
+        ctx.fillStyle = p.timberLight;
+        ctx.fillRect(plat.x + plat.width - 16, plat.y - 10, 14, 2.5);
+      } else {
+        ctx.fillStyle = 'rgba(220, 82, 65, 0.85)';
+        ctx.fillRect(plat.x + plat.width - 7, plat.y, 7, 3);
+      }
     }
   }
 
@@ -900,19 +922,48 @@ export class Renderer {
     }
   }
 
+  _drawWindEffects(game) {
+    const w = game.wind;
+    if (w.strength < 2) return;
+
+    const ctx = this.ctx;
+    const intensity = Math.min(1, w.strength / w.maxStrength);
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (let i = 0; i < w.streaks.length; i++) {
+      const s = w.streaks[i];
+      const alpha = (0.08 + (i % 3) * 0.06) * intensity;
+      ctx.strokeStyle = `rgba(200, 232, 255, ${alpha.toFixed(2)})`;
+      ctx.lineWidth = 1.2 + (i % 2) * 0.8;
+
+      const endX = s.x + w.direction * s.length * (0.6 + 0.4 * intensity);
+      const curveY = s.y + Math.sin(game.time * 4 + i) * 5;
+      ctx.beginPath();
+      ctx.moveTo(s.x, s.y);
+      ctx.quadraticCurveTo((s.x + endX) * 0.5, curveY, endX, s.y + (i % 2 === 0 ? 2 : -2));
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   _drawGameObjects(game) {
     const ctx = this.ctx;
     const p = this.palette;
     const isPlaying = game.state === GAME_STATES.PLAYING;
 
     for (const obj of game.objects) {
+      if (obj.fallen && obj.respawnTimer > 0) continue;
+
       // Subtle contact shadow on the platform surface
-      ctx.save();
-      ctx.fillStyle = 'rgba(4, 10, 20, 0.35)';
-      ctx.beginPath();
-      ctx.ellipse(obj.x, obj.y, obj.width * 0.45, 3.2, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      if (!obj.fallen) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(4, 10, 20, 0.35)';
+        ctx.beginPath();
+        ctx.ellipse(obj.x, obj.y, obj.width * 0.45, 3.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
 
       if (obj.type === OBJECT_TYPES.WATER_PARCEL) {
         this._drawWaterParcel(obj, game.time);
@@ -949,6 +1000,8 @@ export class Renderer {
             } else {
               status = 'IDLE';
             }
+          } else if (obj.type === OBJECT_TYPES.LIGHTWEIGHT_TOKEN) {
+            status = obj.active ? 'ANCHORED' : 'LOOSE';
           }
           const label = `${obj.label} [${status}]`;
           const labelW = ctx.measureText(label).width + 16;
@@ -1558,18 +1611,22 @@ export class Renderer {
     ctx.fillStyle = '#091524';
     ctx.fillText(`LEVEL ${game.level.number}`, cardX + 45, cardY + 25);
 
-    // Active screw-pump status badge (if a screw is selected) or assembly status
+    // Active wind / screw-pump status badge
     const activeScrew =
       game.selectedObject?.type === OBJECT_TYPES.ARCHIMEDES_SCREW
         ? game.selectedObject
         : game.objects.find((o) => o.type === OBJECT_TYPES.ARCHIMEDES_SCREW);
 
-    if (activeScrew) {
+    ctx.font = '600 11px system-ui, sans-serif';
+    ctx.textAlign = 'right';
+    if (game.wind.strength > 6) {
+      const arrow = game.wind.direction > 0 ? '→' : '←';
+      ctx.fillStyle = p.prismCore;
+      ctx.fillText(`WIND GUST ${arrow} (Click Tokens to Anchor)`, cardX + cardW - 14, cardY + 25);
+    } else if (activeScrew) {
       const v = activeScrew.angularVelocity;
       const dirLabel =
         Math.abs(v) > 0.25 ? (v >= 0 ? 'FWD ↻' : 'REV ↺') : 'IDLE';
-      ctx.font = '600 11px system-ui, sans-serif';
-      ctx.textAlign = 'right';
       ctx.fillStyle = Math.abs(v) > 0.25 ? p.prismCore : p.uiMuted;
       ctx.fillText(`${activeScrew.label} [${dirLabel}]`, cardX + cardW - 14, cardY + 25);
     }

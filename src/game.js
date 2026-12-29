@@ -143,53 +143,7 @@ export class Game {
           chimneyY: 386,
         },
       ],
-      platforms: [
-        {
-          id: 'cistern-catwalk',
-          label: 'Upper Cistern Catwalk',
-          x: 24,
-          y: 310,
-          width: 116,
-          height: 10,
-          kind: 'timber',
-        },
-        {
-          id: 'lighthouse-terrace',
-          label: 'Headland Stone Terrace',
-          x: 138,
-          y: 392,
-          width: 230,
-          height: 12,
-          kind: 'stone',
-        },
-        {
-          id: 'lodge-watch-deck',
-          label: 'Lodge Watch Deck',
-          x: 262,
-          y: 334,
-          width: 82,
-          height: 8,
-          kind: 'timber',
-        },
-        {
-          id: 'coastal-jetty',
-          label: 'Coastal Timber Jetty',
-          x: 360,
-          y: 444,
-          width: 170,
-          height: 12,
-          kind: 'timber',
-        },
-        {
-          id: 'reef-shoal-pad',
-          label: 'East Sea-Stack Platform',
-          x: 828,
-          y: 434,
-          width: 88,
-          height: 12,
-          kind: 'stone',
-        },
-      ],
+      platforms: this._buildPlatforms('standard'),
     };
 
     // Object placement slots on cisterns, lodges, and platforms
@@ -270,6 +224,17 @@ export class Game {
     this.waterDeliveredCount = 0;
     this.waterDeliveredVolume = 0;
     this.waterEffects = [];
+    this.wind = {
+      active: false,
+      timer: 3.5,
+      gustDuration: 3.4,
+      cooldown: 5.5,
+      direction: 1,
+      strength: 0,
+      maxStrength: 46,
+      gustCount: 0,
+      streaks: this._createWindStreaks(22),
+    };
 
     this.unlockedLevel = this._loadUnlockedLevel();
     this.selectedStartLevel = 1;
@@ -416,6 +381,7 @@ export class Game {
     }
 
     this._updateWaterParcelTransport(dt);
+    this._updateWindAndTokens(dt);
     this._updateWaterEffects(dt);
 
     this._updateTransition(dt);
@@ -627,6 +593,17 @@ export class Game {
     this.waterDeliveredCount = 0;
     this.waterDeliveredVolume = 0;
     this.waterEffects = [];
+    this.wind = {
+      active: false,
+      timer: 3.5,
+      gustDuration: 3.4,
+      cooldown: 5.5,
+      direction: 1,
+      strength: 0,
+      maxStrength: 46,
+      gustCount: 0,
+      streaks: this._createWindStreaks(22),
+    };
     this.archimedesAssembly.transferCount = 0;
     this.archimedesAssembly.transferFlash = 0;
     this.archimedesAssembly.activeTransfer = false;
@@ -646,6 +623,8 @@ export class Game {
         width: 116,
         height: 10,
         kind: 'timber',
+        guardedLeft: true,
+        guardedRight: false,
       },
       {
         id: 'lighthouse-terrace',
@@ -655,6 +634,8 @@ export class Game {
         width: 230,
         height: 12,
         kind: 'stone',
+        guardedLeft: true,
+        guardedRight: false,
       },
       {
         id: 'lodge-watch-deck',
@@ -664,6 +645,8 @@ export class Game {
         width: 82,
         height: 8,
         kind: 'timber',
+        guardedLeft: true,
+        guardedRight: false,
       },
       {
         id: 'coastal-jetty',
@@ -673,6 +656,8 @@ export class Game {
         width: 170,
         height: 12,
         kind: 'timber',
+        guardedLeft: true,
+        guardedRight: false,
       },
       {
         id: 'reef-shoal-pad',
@@ -682,6 +667,8 @@ export class Game {
         width: 88,
         height: 12,
         kind: 'stone',
+        guardedLeft: false,
+        guardedRight: false,
       },
     ];
 
@@ -695,6 +682,8 @@ export class Game {
           width: 118,
           height: 10,
           kind: 'stone',
+          guardedLeft: false,
+          guardedRight: false,
         },
         {
           id: 'beacon-outcrop',
@@ -704,6 +693,8 @@ export class Game {
           width: 96,
           height: 10,
           kind: 'timber',
+          guardedLeft: false,
+          guardedRight: true,
         }
       );
     }
@@ -1178,6 +1169,118 @@ export class Game {
         life: 1.1,
         maxLife: 1.1,
       });
+    }
+  }
+
+  _createWindStreaks(count) {
+    return Array.from({ length: count }, (_, i) => ({
+      x: ((i * 137) % this.width),
+      y: 70 + ((i * 83) % (this.height - 150)),
+      length: 45 + (i % 4) * 28,
+      speedFactor: 0.75 + (i % 3) * 0.25,
+    }));
+  }
+
+  _updateWindAndTokens(dt) {
+    const w = this.wind;
+    w.timer -= dt;
+
+    if (w.timer <= 0) {
+      w.active = !w.active;
+      if (w.active) {
+        w.gustCount += 1;
+        // Mostly seaward gusts (+1), occasional landward gust (-1)
+        w.direction = w.gustCount % 4 === 0 ? -1 : 1;
+        w.timer = w.gustDuration;
+      } else {
+        w.timer = w.cooldown;
+      }
+    }
+
+    const targetStrength = w.active ? w.maxStrength : 0;
+    w.strength += (targetStrength - w.strength) * Math.min(1, 3.2 * dt);
+
+    // Move visual wind streaks across the canvas
+    const baseStreakSpeed = 40 + w.strength * 7.5;
+    for (const s of w.streaks) {
+      s.x += w.direction * baseStreakSpeed * s.speedFactor * dt;
+      if (s.x > this.width + 120) {
+        s.x = -120;
+      } else if (s.x < -120) {
+        s.x = this.width + 120;
+      }
+    }
+
+    if (this.state !== GAME_STATES.PLAYING) return;
+
+    const platformsById = new Map(this.environment.platforms.map((p) => [p.id, p]));
+
+    for (const obj of this.objects) {
+      if (obj.type !== OBJECT_TYPES.LIGHTWEIGHT_TOKEN) continue;
+
+      if (obj.fallen) {
+        if (obj.respawnTimer > 0) {
+          obj.respawnTimer -= dt;
+          if (obj.respawnTimer <= 0) {
+            obj.fallen = false;
+            obj.x = obj.homeX;
+            obj.y = obj.homeY;
+            obj.vx = 0;
+            obj.vy = 0;
+          }
+          continue;
+        }
+
+        obj.vy += 340 * dt;
+        obj.x += obj.vx * dt;
+        obj.y += obj.vy * dt;
+
+        if (obj.y >= 508) {
+          this._spawnWaterSplash(obj.x, 504, 10, true, 'TOKEN LOST!');
+          obj.respawnTimer = 2.6;
+        }
+        continue;
+      }
+
+      // Anchored tokens (active = true) resist wind gusts
+      if (obj.active) {
+        obj.vx *= Math.exp(-8 * dt);
+        continue;
+      }
+
+      if (w.strength > 4) {
+        obj.vx += w.direction * (w.strength / Math.max(0.3, obj.mass)) * 0.45 * dt;
+      } else {
+        obj.vx *= Math.exp(-3.5 * dt);
+      }
+
+      obj.x += obj.vx * dt;
+
+      const plat = platformsById.get(obj.platformId);
+      if (!plat) continue;
+
+      const leftEdge = plat.x + 8;
+      const rightEdge = plat.x + plat.width - 8;
+
+      if (obj.x <= leftEdge) {
+        if (plat.guardedLeft) {
+          obj.x = leftEdge;
+          obj.vx = 0;
+        } else {
+          obj.fallen = true;
+          obj.vy = 15;
+          obj.vx = Math.min(-24, obj.vx);
+        }
+      } else if (obj.x >= rightEdge) {
+        if (plat.guardedRight) {
+          obj.x = rightEdge;
+          obj.vx = 0;
+        } else {
+          obj.fallen = true;
+          obj.vy = 15;
+          obj.vx = Math.max(24, obj.vx);
+        }
+      }
     }
   }
 
