@@ -1,4 +1,5 @@
 import { GAME_STATES } from './game.js';
+import { OBJECT_TYPES } from './objects.js';
 
 /**
  * Renders the 1000x600 coastal lighthouse environment, platforms, lodges,
@@ -29,6 +30,7 @@ export class Renderer {
     this._drawLighthouse(game);
     this._drawShorelineFoam(game);
     this._drawPlacementSlots(game);
+    this._drawGameObjects(game);
 
     if (game.state === GAME_STATES.START) {
       this._drawStartScreen(game);
@@ -97,6 +99,310 @@ export class Renderer {
       ctx.fill();
       ctx.restore();
     }
+  }
+
+  _drawGameObjects(game) {
+    const ctx = this.ctx;
+    const p = this.palette;
+    const isPlaying = game.state === GAME_STATES.PLAYING;
+
+    for (const obj of game.objects) {
+      // Subtle contact shadow on the platform surface
+      ctx.save();
+      ctx.fillStyle = 'rgba(4, 10, 20, 0.35)';
+      ctx.beginPath();
+      ctx.ellipse(obj.x, obj.y, obj.width * 0.45, 3.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      if (obj.type === OBJECT_TYPES.WATER_PARCEL) {
+        this._drawWaterParcel(obj, game.time);
+      } else if (obj.type === OBJECT_TYPES.LIGHTWEIGHT_TOKEN) {
+        this._drawLightweightToken(obj, game.time);
+      } else if (obj.type === OBJECT_TYPES.BEACON_PRISM) {
+        this._drawBeaconPrism(obj, game.time);
+      } else if (obj.type === OBJECT_TYPES.ARCHIMEDES_SCREW) {
+        this._drawArchimedesScrew(obj, game.time);
+      }
+
+      // Interactive highlight & tooltip in playing mode
+      if (isPlaying && (obj.hovered || obj.selected)) {
+        ctx.save();
+        ctx.strokeStyle = obj.selected ? p.uiAccent : p.prismCore;
+        ctx.lineWidth = obj.selected ? 2 : 1.5;
+        ctx.setLineDash([4, 3]);
+        ctx.strokeRect(
+          obj.x - obj.width / 2 - 4,
+          obj.y - obj.height - 4,
+          obj.width + 8,
+          obj.height + 6
+        );
+        ctx.setLineDash([]);
+
+        if (obj.hovered) {
+          ctx.font = '600 11px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          const status = obj.active ? 'ON' : 'OFF';
+          const label = `${obj.label} [${status}]`;
+          const labelW = ctx.measureText(label).width + 16;
+          const labelX = Math.max(8, Math.min(this.width - labelW - 8, obj.x - labelW / 2));
+          const labelY = obj.y - obj.height - 32;
+
+          ctx.fillStyle = p.uiPanel;
+          ctx.strokeStyle = p.uiAccent;
+          ctx.lineWidth = 1;
+          this._roundRect(ctx, labelX, labelY, labelW, 22, 5);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = p.uiText;
+          ctx.fillText(label, labelX + labelW / 2, labelY + 15);
+        }
+        ctx.restore();
+      }
+    }
+  }
+
+  _drawWaterParcel(obj, time) {
+    const ctx = this.ctx;
+    const p = this.palette;
+    const w = obj.width;
+    const h = obj.height;
+    const left = obj.x - w / 2;
+    const top = obj.y - h;
+
+    ctx.save();
+    // Glass container body
+    ctx.fillStyle = p.parcelGlass;
+    this._roundRect(ctx, left, top + 4, w, h - 4, 4);
+    ctx.fill();
+
+    // Sloshing water inside
+    const slosh = Math.sin(time * 2.6 + obj.phase) * 1.8;
+    ctx.save();
+    this._roundRect(ctx, left + 2, top + 6, w - 4, h - 8, 3);
+    ctx.clip();
+
+    ctx.fillStyle = p.parcelWater;
+    ctx.beginPath();
+    ctx.moveTo(left, obj.y);
+    ctx.lineTo(left, top + 13 + slosh);
+    ctx.quadraticCurveTo(obj.x, top + 11 - slosh, left + w, top + 13 - slosh);
+    ctx.lineTo(left + w, obj.y);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = p.parcelWaterLight;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(left + 2, top + 13 + slosh);
+    ctx.quadraticCurveTo(obj.x, top + 11 - slosh, left + w - 2, top + 13 - slosh);
+    ctx.stroke();
+    ctx.restore();
+
+    // Brass frame & sealed cap
+    ctx.strokeStyle = p.brass;
+    ctx.lineWidth = 2;
+    this._roundRect(ctx, left, top + 4, w, h - 4, 4);
+    ctx.stroke();
+
+    ctx.fillStyle = p.brassDark;
+    ctx.fillRect(obj.x - 6, top, 12, 5);
+    ctx.fillStyle = p.brassLight;
+    ctx.fillRect(obj.x - 4, top + 1, 8, 2);
+    ctx.restore();
+  }
+
+  _drawLightweightToken(obj, time) {
+    const ctx = this.ctx;
+    const p = this.palette;
+    const hoverBob = obj.active ? Math.sin(time * 3.5 + obj.phase) * 2.2 - 2 : 0;
+    const cx = obj.x;
+    const cy = obj.y - obj.height / 2 + hoverBob;
+    const r = obj.width / 2;
+
+    ctx.save();
+    if (obj.active) {
+      const glow = ctx.createRadialGradient(cx, cy, 2, cx, cy, r + 9);
+      glow.addColorStop(0, 'rgba(255, 216, 122, 0.45)');
+      glow.addColorStop(1, 'rgba(255, 216, 122, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r + 9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Outer brass coin/token rim
+    ctx.fillStyle = p.brassDark;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = p.brass;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r - 2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Inner engraved ring & lightweight core
+    ctx.strokeStyle = p.brassLight;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r - 5, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = p.brassLight;
+    ctx.beginPath();
+    ctx.arc(cx - 2, cy - 2, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  _drawBeaconPrism(obj, time) {
+    const ctx = this.ctx;
+    const p = this.palette;
+    const cx = obj.x;
+    const baseY = obj.y;
+
+    ctx.save();
+    // Brass gimbal pedestal
+    ctx.fillStyle = p.brassDark;
+    ctx.fillRect(cx - 10, baseY - 5, 20, 5);
+    ctx.fillStyle = p.brass;
+    ctx.fillRect(cx - 3, baseY - 12, 6, 8);
+
+    const crystalCy = baseY - 23;
+
+    // Refraction aura when active
+    if (obj.active) {
+      const pulse = 0.7 + 0.3 * Math.sin(time * 3 + obj.phase);
+      const glow = ctx.createRadialGradient(cx, crystalCy, 2, cx, crystalCy, 24);
+      glow.addColorStop(0, `rgba(168, 242, 255, ${(0.48 * pulse).toFixed(2)})`);
+      glow.addColorStop(1, 'rgba(86, 199, 235, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(cx, crystalCy, 24, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Subtle refracted glint rays
+      ctx.strokeStyle = `rgba(168, 242, 255, ${(0.45 * pulse).toFixed(2)})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(cx, crystalCy);
+      ctx.lineTo(cx + Math.cos(obj.refractionAngle) * 34, crystalCy + Math.sin(obj.refractionAngle) * 34);
+      ctx.stroke();
+    }
+
+    // Faceted optical prism diamond
+    ctx.fillStyle = p.prismEdge;
+    ctx.beginPath();
+    ctx.moveTo(cx, crystalCy - 14);
+    ctx.lineTo(cx + 12, crystalCy);
+    ctx.lineTo(cx, crystalCy + 12);
+    ctx.lineTo(cx - 12, crystalCy);
+    ctx.closePath();
+    ctx.fill();
+
+    // Inner bright facet
+    ctx.fillStyle = p.prismCore;
+    ctx.beginPath();
+    ctx.moveTo(cx, crystalCy - 12);
+    ctx.lineTo(cx + 6, crystalCy);
+    ctx.lineTo(cx, crystalCy + 9);
+    ctx.lineTo(cx - 4, crystalCy - 1);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cx, crystalCy - 14);
+    ctx.lineTo(cx + 12, crystalCy);
+    ctx.lineTo(cx, crystalCy + 12);
+    ctx.lineTo(cx - 12, crystalCy);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  _drawArchimedesScrew(obj, time) {
+    const ctx = this.ctx;
+    const p = this.palette;
+    const cx = obj.x;
+    const baseY = obj.y;
+
+    ctx.save();
+    // Timber A-frame support cradle
+    ctx.strokeStyle = p.timberDark;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(cx - 14, baseY);
+    ctx.lineTo(cx - 6, baseY - 18);
+    ctx.moveTo(cx + 14, baseY);
+    ctx.lineTo(cx + 8, baseY - 26);
+    ctx.stroke();
+
+    // Angled Archimedes screw barrel
+    ctx.save();
+    ctx.translate(cx, baseY - 18);
+    ctx.rotate(-0.48);
+
+    // Outer cutaway trough
+    ctx.fillStyle = p.cisternShade;
+    this._roundRect(ctx, -20, -8, 40, 16, 4);
+    ctx.fill();
+    ctx.strokeStyle = p.cisternBand;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Central shaft
+    ctx.fillStyle = p.pipeMetal;
+    ctx.fillRect(-19, -2, 38, 4);
+
+    // Animated helical screw flights
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-18, -7, 36, 14);
+    ctx.clip();
+
+    const phaseShift = ((obj.rotation / (Math.PI * 2)) * 10) % 10;
+    ctx.strokeStyle = p.screwHighlight;
+    ctx.lineWidth = 3;
+    for (let sx = -26 + phaseShift; sx <= 24; sx += 10) {
+      ctx.beginPath();
+      ctx.moveTo(sx, -6);
+      ctx.lineTo(sx + 5, 6);
+      ctx.stroke();
+    }
+
+    // Rising water droplets inside trough when active
+    if (obj.active) {
+      ctx.fillStyle = p.parcelWaterLight;
+      for (let i = 0; i < 3; i++) {
+        const t = ((time * 0.9 + i * 0.33) % 1);
+        const dx = -15 + t * 30;
+        ctx.beginPath();
+        ctx.arc(dx, 3, 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+
+    // Top hand-crank / flywheel
+    ctx.fillStyle = p.brass;
+    ctx.beginPath();
+    ctx.arc(21, 0, 5, 0, Math.PI * 2);
+    ctx.fill();
+    const crankX = 21 + Math.cos(obj.rotation) * 6;
+    const crankY = Math.sin(obj.rotation) * 6;
+    ctx.strokeStyle = p.brassLight;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(21, 0);
+    ctx.lineTo(crankX, crankY);
+    ctx.stroke();
+
+    ctx.restore();
+    ctx.restore();
   }
 
   _drawOcean(game) {
@@ -660,6 +966,310 @@ export class Renderer {
     }
   }
 
+  _drawGameObjects(game) {
+    const ctx = this.ctx;
+    const p = this.palette;
+    const isPlaying = game.state === GAME_STATES.PLAYING;
+
+    for (const obj of game.objects) {
+      // Subtle contact shadow on the platform surface
+      ctx.save();
+      ctx.fillStyle = 'rgba(4, 10, 20, 0.35)';
+      ctx.beginPath();
+      ctx.ellipse(obj.x, obj.y, obj.width * 0.45, 3.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      if (obj.type === OBJECT_TYPES.WATER_PARCEL) {
+        this._drawWaterParcel(obj, game.time);
+      } else if (obj.type === OBJECT_TYPES.LIGHTWEIGHT_TOKEN) {
+        this._drawLightweightToken(obj, game.time);
+      } else if (obj.type === OBJECT_TYPES.BEACON_PRISM) {
+        this._drawBeaconPrism(obj, game.time);
+      } else if (obj.type === OBJECT_TYPES.ARCHIMEDES_SCREW) {
+        this._drawArchimedesScrew(obj, game.time);
+      }
+
+      // Interactive highlight & tooltip in playing mode
+      if (isPlaying && (obj.hovered || obj.selected)) {
+        ctx.save();
+        ctx.strokeStyle = obj.selected ? p.uiAccent : p.prismCore;
+        ctx.lineWidth = obj.selected ? 2 : 1.5;
+        ctx.setLineDash([4, 3]);
+        ctx.strokeRect(
+          obj.x - obj.width / 2 - 4,
+          obj.y - obj.height - 4,
+          obj.width + 8,
+          obj.height + 6
+        );
+        ctx.setLineDash([]);
+
+        if (obj.hovered) {
+          ctx.font = '600 11px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          const status = obj.active ? 'ON' : 'OFF';
+          const label = `${obj.label} [${status}]`;
+          const labelW = ctx.measureText(label).width + 16;
+          const labelX = Math.max(8, Math.min(this.width - labelW - 8, obj.x - labelW / 2));
+          const labelY = obj.y - obj.height - 32;
+
+          ctx.fillStyle = p.uiPanel;
+          ctx.strokeStyle = p.uiAccent;
+          ctx.lineWidth = 1;
+          this._roundRect(ctx, labelX, labelY, labelW, 22, 5);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = p.uiText;
+          ctx.fillText(label, labelX + labelW / 2, labelY + 15);
+        }
+        ctx.restore();
+      }
+    }
+  }
+
+  _drawWaterParcel(obj, time) {
+    const ctx = this.ctx;
+    const p = this.palette;
+    const w = obj.width;
+    const h = obj.height;
+    const left = obj.x - w / 2;
+    const top = obj.y - h;
+
+    ctx.save();
+    // Glass container body
+    ctx.fillStyle = p.parcelGlass;
+    this._roundRect(ctx, left, top + 4, w, h - 4, 4);
+    ctx.fill();
+
+    // Sloshing water inside
+    const slosh = Math.sin(time * 2.6 + obj.phase) * 1.8;
+    ctx.save();
+    this._roundRect(ctx, left + 2, top + 6, w - 4, h - 8, 3);
+    ctx.clip();
+
+    ctx.fillStyle = p.parcelWater;
+    ctx.beginPath();
+    ctx.moveTo(left, obj.y);
+    ctx.lineTo(left, top + 13 + slosh);
+    ctx.quadraticCurveTo(obj.x, top + 11 - slosh, left + w, top + 13 - slosh);
+    ctx.lineTo(left + w, obj.y);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = p.parcelWaterLight;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(left + 2, top + 13 + slosh);
+    ctx.quadraticCurveTo(obj.x, top + 11 - slosh, left + w - 2, top + 13 - slosh);
+    ctx.stroke();
+    ctx.restore();
+
+    // Brass frame & sealed cap
+    ctx.strokeStyle = p.brass;
+    ctx.lineWidth = 2;
+    this._roundRect(ctx, left, top + 4, w, h - 4, 4);
+    ctx.stroke();
+
+    ctx.fillStyle = p.brassDark;
+    ctx.fillRect(obj.x - 6, top, 12, 5);
+    ctx.fillStyle = p.brassLight;
+    ctx.fillRect(obj.x - 4, top + 1, 8, 2);
+    ctx.restore();
+  }
+
+  _drawLightweightToken(obj, time) {
+    const ctx = this.ctx;
+    const p = this.palette;
+    const hoverBob = obj.active ? Math.sin(time * 3.5 + obj.phase) * 2.2 - 2 : 0;
+    const cx = obj.x;
+    const cy = obj.y - obj.height / 2 + hoverBob;
+    const r = obj.width / 2;
+
+    ctx.save();
+    if (obj.active) {
+      const glow = ctx.createRadialGradient(cx, cy, 2, cx, cy, r + 9);
+      glow.addColorStop(0, 'rgba(255, 216, 122, 0.45)');
+      glow.addColorStop(1, 'rgba(255, 216, 122, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r + 9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Outer brass coin/token rim
+    ctx.fillStyle = p.brassDark;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = p.brass;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r - 2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Inner engraved ring & lightweight core
+    ctx.strokeStyle = p.brassLight;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r - 5, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = p.brassLight;
+    ctx.beginPath();
+    ctx.arc(cx - 2, cy - 2, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  _drawBeaconPrism(obj, time) {
+    const ctx = this.ctx;
+    const p = this.palette;
+    const cx = obj.x;
+    const baseY = obj.y;
+
+    ctx.save();
+    // Brass gimbal pedestal
+    ctx.fillStyle = p.brassDark;
+    ctx.fillRect(cx - 10, baseY - 5, 20, 5);
+    ctx.fillStyle = p.brass;
+    ctx.fillRect(cx - 3, baseY - 12, 6, 8);
+
+    const crystalCy = baseY - 23;
+
+    // Refraction aura when active
+    if (obj.active) {
+      const pulse = 0.7 + 0.3 * Math.sin(time * 3 + obj.phase);
+      const glow = ctx.createRadialGradient(cx, crystalCy, 2, cx, crystalCy, 24);
+      glow.addColorStop(0, `rgba(168, 242, 255, ${(0.48 * pulse).toFixed(2)})`);
+      glow.addColorStop(1, 'rgba(86, 199, 235, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(cx, crystalCy, 24, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Subtle refracted glint rays
+      ctx.strokeStyle = `rgba(168, 242, 255, ${(0.45 * pulse).toFixed(2)})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(cx, crystalCy);
+      ctx.lineTo(cx + Math.cos(obj.refractionAngle) * 34, crystalCy + Math.sin(obj.refractionAngle) * 34);
+      ctx.stroke();
+    }
+
+    // Faceted optical prism diamond
+    ctx.fillStyle = p.prismEdge;
+    ctx.beginPath();
+    ctx.moveTo(cx, crystalCy - 14);
+    ctx.lineTo(cx + 12, crystalCy);
+    ctx.lineTo(cx, crystalCy + 12);
+    ctx.lineTo(cx - 12, crystalCy);
+    ctx.closePath();
+    ctx.fill();
+
+    // Inner bright facet
+    ctx.fillStyle = p.prismCore;
+    ctx.beginPath();
+    ctx.moveTo(cx, crystalCy - 12);
+    ctx.lineTo(cx + 6, crystalCy);
+    ctx.lineTo(cx, crystalCy + 9);
+    ctx.lineTo(cx - 4, crystalCy - 1);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cx, crystalCy - 14);
+    ctx.lineTo(cx + 12, crystalCy);
+    ctx.lineTo(cx, crystalCy + 12);
+    ctx.lineTo(cx - 12, crystalCy);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  _drawArchimedesScrew(obj, time) {
+    const ctx = this.ctx;
+    const p = this.palette;
+    const cx = obj.x;
+    const baseY = obj.y;
+
+    ctx.save();
+    // Timber A-frame support cradle
+    ctx.strokeStyle = p.timberDark;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(cx - 14, baseY);
+    ctx.lineTo(cx - 6, baseY - 18);
+    ctx.moveTo(cx + 14, baseY);
+    ctx.lineTo(cx + 8, baseY - 26);
+    ctx.stroke();
+
+    // Angled Archimedes screw barrel
+    ctx.save();
+    ctx.translate(cx, baseY - 18);
+    ctx.rotate(-0.48);
+
+    // Outer cutaway trough
+    ctx.fillStyle = p.cisternShade;
+    this._roundRect(ctx, -20, -8, 40, 16, 4);
+    ctx.fill();
+    ctx.strokeStyle = p.cisternBand;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Central shaft
+    ctx.fillStyle = p.pipeMetal;
+    ctx.fillRect(-19, -2, 38, 4);
+
+    // Animated helical screw flights
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-18, -7, 36, 14);
+    ctx.clip();
+
+    const phaseShift = ((obj.rotation / (Math.PI * 2)) * 10) % 10;
+    ctx.strokeStyle = p.screwHighlight;
+    ctx.lineWidth = 3;
+    for (let sx = -26 + phaseShift; sx <= 24; sx += 10) {
+      ctx.beginPath();
+      ctx.moveTo(sx, -6);
+      ctx.lineTo(sx + 5, 6);
+      ctx.stroke();
+    }
+
+    // Rising water droplets inside trough when active
+    if (obj.active) {
+      ctx.fillStyle = p.parcelWaterLight;
+      for (let i = 0; i < 3; i++) {
+        const t = ((time * 0.9 + i * 0.33) % 1);
+        const dx = -15 + t * 30;
+        ctx.beginPath();
+        ctx.arc(dx, 3, 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+
+    // Top hand-crank / flywheel
+    ctx.fillStyle = p.brass;
+    ctx.beginPath();
+    ctx.arc(21, 0, 5, 0, Math.PI * 2);
+    ctx.fill();
+    const crankX = 21 + Math.cos(obj.rotation) * 6;
+    const crankY = Math.sin(obj.rotation) * 6;
+    ctx.strokeStyle = p.brassLight;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(21, 0);
+    ctx.lineTo(crankX, crankY);
+    ctx.stroke();
+
+    ctx.restore();
+    ctx.restore();
+  }
+
   _drawStartScreen(game) {
     const ctx = this.ctx;
     const p = this.palette;
@@ -723,9 +1333,13 @@ export class Renderer {
     ctx.save();
     ctx.font = '13px system-ui, sans-serif';
     ctx.textAlign = 'left';
-    const text = game.selectedSlot
-      ? `Selected: ${game.selectedSlot.label} (${game.selectedSlot.category})  •  ESC: Menu`
-      : 'Aim Beam: Mouse or W/S  •  Click Mounts to Inspect  •  ESC: Menu';
+    let text = 'Aim Beam: Mouse or W/S  •  Click Objects or Mounts  •  ESC: Menu';
+    if (game.selectedObject) {
+      const stateLabel = game.selectedObject.active ? 'Active' : 'Idle';
+      text = `${game.selectedObject.label} (${stateLabel})  •  Click to Toggle  •  ESC: Menu`;
+    } else if (game.selectedSlot) {
+      text = `Selected: ${game.selectedSlot.label} (${game.selectedSlot.category})  •  ESC: Menu`;
+    }
     const hudW = Math.max(360, ctx.measureText(text).width + 32);
     ctx.fillStyle = p.uiPanel;
     ctx.strokeStyle = p.uiBorder;

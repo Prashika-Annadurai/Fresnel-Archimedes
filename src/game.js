@@ -1,3 +1,5 @@
+import { createInitialObjects, OBJECT_TYPES } from './objects.js';
+
 /**
  * Core game state, coastal environment layout, and simulation logic.
  */
@@ -177,6 +179,8 @@ export class Game {
     ];
 
     this.selectedSlot = null;
+    this.objects = createInitialObjects(this.environment.platforms);
+    this.selectedObject = null;
 
     // Start button bounds in canvas coordinates (1000x600)
     this.startButton = {
@@ -245,6 +249,13 @@ export class Game {
       this.ship.x = this.width + 85;
     }
 
+    // Update animated interactive objects (e.g., active Archimedes screw-pumps)
+    for (const obj of this.objects) {
+      if (obj.type === OBJECT_TYPES.ARCHIMEDES_SCREW && obj.active) {
+        obj.rotation = (obj.rotation + dt * obj.pumpRate * 2.4) % (Math.PI * 2);
+      }
+    }
+
     if (this.state === GAME_STATES.START) {
       this._updateStartScreen(dt, input);
     } else if (this.state === GAME_STATES.PLAYING) {
@@ -281,20 +292,45 @@ export class Game {
 
     const mouse = input.getMousePos();
 
+    // Update hover state on interactive objects first
+    let hoveredObject = null;
+    for (const obj of this.objects) {
+      const halfW = obj.width / 2 + 5;
+      const inX = mouse.x >= obj.x - halfW && mouse.x <= obj.x + halfW;
+      const inY = mouse.y >= obj.y - obj.height - 6 && mouse.y <= obj.y + 4;
+      obj.hovered = inX && inY;
+      if (obj.hovered) {
+        hoveredObject = obj;
+      }
+    }
+
     // Update hover state on object placement slots
     let hoveredSlot = null;
     for (const slot of this.placementSlots) {
       const halfW = slot.width / 2 + 6;
       const inX = mouse.x >= slot.x - halfW && mouse.x <= slot.x + halfW;
       const inY = mouse.y >= slot.y - 26 && mouse.y <= slot.y + 8;
-      slot.hovered = inX && inY;
+      slot.hovered = !hoveredObject && inX && inY;
       if (slot.hovered) {
         hoveredSlot = slot;
       }
     }
 
-    if (hoveredSlot && input.wasMouseClicked()) {
-      this.selectedSlot = hoveredSlot.id === this.selectedSlot?.id ? null : hoveredSlot;
+    if (input.wasMouseClicked()) {
+      if (hoveredObject) {
+        for (const obj of this.objects) {
+          obj.selected = obj.id === hoveredObject.id;
+        }
+        hoveredObject.active = !hoveredObject.active;
+        this.selectedObject = hoveredObject;
+        this.selectedSlot = null;
+      } else if (hoveredSlot) {
+        this.selectedSlot = hoveredSlot.id === this.selectedSlot?.id ? null : hoveredSlot;
+        for (const obj of this.objects) {
+          obj.selected = false;
+        }
+        this.selectedObject = null;
+      }
     }
 
     // Aim Fresnel beam via keyboard or mouse

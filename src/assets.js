@@ -64,10 +64,20 @@ export const PALETTE = {
   windowWarm: '#ffcf70',
   windowGlow: 'rgba(255, 207, 112, 0.28)',
 
-  // Placement pads & UI
+  // Placement pads & interactive objects
   slotIdle: 'rgba(130, 198, 245, 0.28)',
   slotHover: 'rgba(245, 185, 66, 0.75)',
   slotBorder: 'rgba(186, 224, 255, 0.55)',
+  parcelGlass: 'rgba(175, 228, 255, 0.34)',
+  parcelWater: '#2ea3dc',
+  parcelWaterLight: '#7ce0ff',
+  brass: '#d9a441',
+  brassLight: '#ffd87a',
+  brassDark: '#8c6320',
+  prismCore: '#a8f2ff',
+  prismEdge: '#56c7eb',
+  screwBronze: '#b8763e',
+  screwHighlight: '#df9c5e',
   uiPanel: 'rgba(8, 19, 34, 0.76)',
   uiBorder: 'rgba(186, 218, 248, 0.28)',
   uiText: '#f4f7fb',
