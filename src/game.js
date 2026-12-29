@@ -7,7 +7,35 @@ import { createInitialObjects, OBJECT_TYPES } from './objects.js';
 export const GAME_STATES = {
   START: 'start',
   PLAYING: 'playing',
+  VICTORY: 'victory',
 };
+
+const LEVEL_CONFIGS = [
+  {
+    number: 1,
+    title: 'First Watch',
+    objectiveText: 'Fill upper cisterns to 500 L',
+    targetVolume: 500,
+    initialWestVolume: 120,
+    initialEastVolume: 80,
+  },
+  {
+    number: 2,
+    title: 'Rising Tide',
+    objectiveText: 'Fill upper cisterns to 750 L',
+    targetVolume: 750,
+    initialWestVolume: 100,
+    initialEastVolume: 50,
+  },
+  {
+    number: 3,
+    title: 'Full Reservoir',
+    objectiveText: 'Fill upper cisterns to 900 L',
+    targetVolume: 900,
+    initialWestVolume: 50,
+    initialEastVolume: 50,
+  },
+];
 
 export class Game {
   constructor({ width, height, assets }) {
@@ -213,8 +241,9 @@ export class Game {
 
     this.level = {
       number: 1,
-      objectiveText: 'Fill upper cisterns to 100%',
-      targetVolume: 900,
+      title: 'First Watch',
+      objectiveText: 'Fill upper cisterns to 500 L',
+      targetVolume: 500,
       completed: false,
     };
 
@@ -227,12 +256,20 @@ export class Game {
       activeTransfer: false,
     };
 
-    // Start button bounds in canvas coordinates (1000x600)
+    // Start & Victory button bounds in canvas coordinates (1000x600)
     this.startButton = {
       x: width / 2 - 115,
       y: 332,
       width: 230,
       height: 54,
+      hovered: false,
+    };
+
+    this.nextLevelButton = {
+      x: width / 2 - 120,
+      y: 342,
+      width: 240,
+      height: 52,
       hovered: false,
     };
 
@@ -321,6 +358,8 @@ export class Game {
       this._updateStartScreen(dt, input);
     } else if (this.state === GAME_STATES.PLAYING) {
       this._updatePlaying(dt, input);
+    } else if (this.state === GAME_STATES.VICTORY) {
+      this._updateVictoryScreen(dt, input);
     }
   }
 
@@ -341,8 +380,74 @@ export class Game {
       input.wasKeyPressed('Enter');
 
     if (startTriggered) {
+      this.loadLevel(1);
       this.state = GAME_STATES.PLAYING;
     }
+  }
+
+  _updateVictoryScreen(dt, input) {
+    this.lighthouse.beamAngle = Math.sin(this.time * this.lighthouse.sweepSpeed) * 0.34 + 0.08;
+
+    if (input.wasKeyPressed('Escape')) {
+      this.state = GAME_STATES.START;
+      return;
+    }
+
+    const mouse = input.getMousePos();
+    const btn = this.nextLevelButton;
+    btn.hovered =
+      mouse.x >= btn.x &&
+      mouse.x <= btn.x + btn.width &&
+      mouse.y >= btn.y &&
+      mouse.y <= btn.y + btn.height;
+
+    const proceedTriggered =
+      (btn.hovered && input.wasMouseClicked()) ||
+      input.wasKeyPressed('Space') ||
+      input.wasKeyPressed('Enter');
+
+    if (proceedTriggered) {
+      const nextNum = this.level.number >= LEVEL_CONFIGS.length ? 1 : this.level.number + 1;
+      this.loadLevel(nextNum);
+      this.state = GAME_STATES.PLAYING;
+    }
+  }
+
+  loadLevel(levelNumber) {
+    const cfg = LEVEL_CONFIGS.find((l) => l.number === levelNumber) ?? LEVEL_CONFIGS[0];
+    this.level = {
+      number: cfg.number,
+      title: cfg.title,
+      objectiveText: cfg.objectiveText,
+      targetVolume: cfg.targetVolume,
+      completed: false,
+    };
+
+    const west = this.environment.cisterns.find((c) => c.id === 'cistern-west');
+    const east = this.environment.cisterns.find((c) => c.id === 'cistern-east');
+    if (west) {
+      west.currentVolume = cfg.initialWestVolume;
+      west.fill = west.currentVolume / west.capacity;
+      west.displayFill = west.fill;
+      west.flashTimer = 0;
+    }
+    if (east) {
+      east.currentVolume = cfg.initialEastVolume;
+      east.fill = east.currentVolume / east.capacity;
+      east.displayFill = east.fill;
+      east.flashTimer = 0;
+    }
+
+    this.waterDeliveredCount = 0;
+    this.waterDeliveredVolume = 0;
+    this.waterEffects = [];
+    this.archimedesAssembly.transferCount = 0;
+    this.archimedesAssembly.transferFlash = 0;
+    this.archimedesAssembly.activeTransfer = false;
+    this.objects = createInitialObjects(this.environment.platforms);
+    this.selectedObject = null;
+    this.selectedSlot = null;
+    this.draggedScrew = null;
   }
 
   _updatePlaying(dt, input) {
@@ -726,8 +831,10 @@ export class Game {
     this.waterDeliveredVolume += totalAdded;
 
     const stats = this.getCisternStats();
-    if (stats.currentVolume >= this.level.targetVolume) {
+    if (stats.currentVolume >= this.level.targetVolume && !this.level.completed) {
       this.level.completed = true;
+      this.draggedScrew = null;
+      this.state = GAME_STATES.VICTORY;
     }
 
     return Math.round(totalAdded);

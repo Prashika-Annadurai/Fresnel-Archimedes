@@ -37,6 +37,8 @@ export class Renderer {
 
     if (game.state === GAME_STATES.START) {
       this._drawStartScreen(game);
+    } else if (game.state === GAME_STATES.VICTORY) {
+      this._drawVictoryScreen(game);
     } else {
       this._drawPlayingHud(game);
       this._drawCisternProgressPanel(game);
@@ -1284,6 +1286,71 @@ export class Renderer {
     ctx.restore();
   }
 
+  _drawVictoryScreen(game) {
+    const ctx = this.ctx;
+    const p = this.palette;
+    const stats = game.getCisternStats();
+
+    ctx.fillStyle = 'rgba(4, 10, 20, 0.48)';
+    ctx.fillRect(0, 0, this.width, this.height);
+
+    const cardW = 500;
+    const cardH = 285;
+    const cardX = (this.width - cardW) / 2;
+    const cardY = 148;
+
+    ctx.save();
+    ctx.fillStyle = p.uiPanel;
+    ctx.strokeStyle = p.uiAccent;
+    ctx.lineWidth = 2;
+    this._roundRect(ctx, cardX, cardY, cardW, cardH, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = p.prismCore;
+    ctx.font = '700 13px system-ui, sans-serif';
+    ctx.fillText(
+      `LEVEL ${game.level.number} COMPLETE  •  ${game.level.title.toUpperCase()}`,
+      this.width / 2,
+      cardY + 46
+    );
+
+    ctx.fillStyle = p.uiText;
+    ctx.font = '700 36px Georgia, "Times New Roman", serif';
+    ctx.fillText('CISTERNS FILLED!', this.width / 2, cardY + 94);
+
+    ctx.fillStyle = p.uiMuted;
+    ctx.font = '14px system-ui, sans-serif';
+    ctx.fillText(
+      `Stored: ${stats.currentVolume} / ${game.level.targetVolume} L   •   Deliveries: ${stats.deliveredCount}   •   Transfers: ${game.archimedesAssembly.transferCount}`,
+      this.width / 2,
+      cardY + 134
+    );
+
+    // Next Level Button
+    const btn = game.nextLevelButton;
+    const isFinal = game.level.number >= 3;
+    const btnLabel = isFinal ? 'PLAY AGAIN (LEVEL 1)' : `NEXT LEVEL (LEVEL ${game.level.number + 1}) →`;
+
+    ctx.fillStyle = btn.hovered ? p.uiAccentHover : p.uiAccent;
+    this._roundRect(ctx, btn.x, btn.y, btn.width, btn.height, 8);
+    ctx.fill();
+
+    ctx.fillStyle = '#091524';
+    ctx.font = '700 15px system-ui, sans-serif';
+    ctx.fillText(btnLabel, btn.x + btn.width / 2, btn.y + 32);
+
+    ctx.fillStyle = p.uiMuted;
+    ctx.font = '12px system-ui, sans-serif';
+    ctx.fillText(
+      'Click button or press SPACE / ENTER  •  ESC: Main Menu',
+      this.width / 2,
+      cardY + 264
+    );
+    ctx.restore();
+  }
+
   _drawPlayingHud(game) {
     const ctx = this.ctx;
     const p = this.palette;
@@ -1330,12 +1397,16 @@ export class Renderer {
     }
 
     // Objective line
+    const targetPct = Math.min(
+      100,
+      Math.round((stats.currentVolume / Math.max(1, game.level.targetVolume)) * 100)
+    );
     ctx.font = '600 13px system-ui, sans-serif';
     ctx.textAlign = 'left';
     ctx.fillStyle = game.level.completed ? p.uiAccentHover : p.uiText;
     const objText = game.level.completed
-      ? 'Objective Complete! Upper cisterns full.'
-      : `Objective: ${game.level.objectiveText} (${stats.percent}%)`;
+      ? 'Objective Complete! Upper cisterns filled.'
+      : `Objective: ${game.level.objectiveText} (${targetPct}%)`;
     ctx.fillText(objText, cardX + 14, cardY + 52);
     ctx.restore();
 
@@ -1366,6 +1437,9 @@ export class Renderer {
     const ctx = this.ctx;
     const p = this.palette;
     const stats = game.getCisternStats();
+    const targetVol = game.level.targetVolume;
+    const targetRatio = Math.min(1, stats.currentVolume / Math.max(1, targetVol));
+    const targetPct = Math.round(targetRatio * 100);
 
     const panelW = 264;
     const panelH = 68;
@@ -1374,7 +1448,7 @@ export class Renderer {
 
     ctx.save();
     ctx.fillStyle = p.uiPanel;
-    ctx.strokeStyle = stats.percent >= 100 ? p.uiAccent : p.uiBorder;
+    ctx.strokeStyle = targetPct >= 100 ? p.uiAccent : p.uiBorder;
     ctx.lineWidth = 1.2;
     this._roundRect(ctx, panelX, panelY, panelW, panelH, 10);
     ctx.fill();
@@ -1389,7 +1463,7 @@ export class Renderer {
     ctx.textAlign = 'right';
     ctx.fillStyle = p.uiText;
     ctx.fillText(
-      `${stats.currentVolume} / ${stats.totalCapacity} L (${stats.percent}%)`,
+      `${stats.currentVolume} / ${targetVol} L (${targetPct}%)`,
       panelX + panelW - 14,
       panelY + 20
     );
@@ -1404,7 +1478,7 @@ export class Renderer {
     this._roundRect(ctx, barX, barY, barW, barH, 6);
     ctx.fill();
 
-    const fillW = Math.max(0, (barW - 2) * stats.ratio);
+    const fillW = Math.max(0, (barW - 2) * targetRatio);
     if (fillW > 0) {
       const barGrad = ctx.createLinearGradient(barX, barY, barX + barW, barY);
       barGrad.addColorStop(0, p.cisternWater);
